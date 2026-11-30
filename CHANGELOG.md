@@ -2,10 +2,13 @@
 
 ## [Unreleased]
 
-- Automatically install the matching Wormhole helper on previously configured Linux hosts. Different Galaxy versions can connect to the same host at the same time.
-- Show available updates in a dialog with download progress, release notes, and install or restart controls. Beta and Nightly compare source commits. Tagged builds offer only higher versions.
 - Reuse bounded compiler caches, Cargo downloads, and pinned packaging tools across native GitHub builds, while rebuilding and verifying each release's application metadata and signed packages.
 - Prevent oversized model output limits from consuming the context window and blocking new chats. Keep context accounting, compaction, and the actual reply budget aligned.
+
+## [4.0.6]
+
+- See available updates in a dialog with release notes, download progress, and install or restart controls. Beta and Nightly check for a different source commit. Stable builds offer only newer versions.
+- Connect multiple Galaxy versions to the same Linux host. Galaxy installs or repairs the matching Wormhole helper during the connection and keeps other helper versions available for their sessions.
 
 ## [4.0.5]
 
