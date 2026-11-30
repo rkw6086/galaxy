@@ -42,6 +42,12 @@ pub struct DownloadedUpdate {
     pub update_id: String,
 }
 
+struct DownloadProgress {
+    update_id: String,
+    bytes_written: u64,
+    total_bytes: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum AutoupdateStage {
     /// No update available as of the last check with the server.
@@ -103,6 +109,11 @@ pub struct AutoupdateState {
     /// The most recently downloaded and extracted update. We need this so that if there are
     /// multiple update checks without a relaunch, we only download the update once.
     downloaded_update: Option<DownloadedUpdate>,
+    download_progress: Option<DownloadProgress>,
+    /// The last eligible signed update, including while its download is in flight or failed.
+    dialog_version: Option<VersionInfo>,
+    /// Consumed by the foreground workspace, including on return from the background.
+    dialog_pending: bool,
     /// Holds requests for update checks that are awaiting to be executed. We need this because we
     /// prevent update checks from starting if there is another already in-flight. The different
     /// RequestTypes have different behavior and side-effects, so it's important not to skip any
@@ -124,6 +135,9 @@ impl AutoupdateState {
             last_successful_daily_update_check: None,
             stage: AutoupdateStage::default(),
             downloaded_update: None,
+            download_progress: None,
+            dialog_version: None,
+            dialog_pending: false,
             request_queue: VecDeque::new(),
             polling_started: false,
             last_check_error: None,
@@ -423,6 +437,70 @@ impl AutoupdateState {
         )
     }
 
+    pub fn stage(&self) -> &AutoupdateStage {
+        &self.stage
+    }
+
+    pub fn dialog_version(&self) -> Option<&VersionInfo> {
+        self.dialog_version.as_ref()
+    }
+
+    fn offer_update_dialog(
+        &mut self,
+        version: &VersionInfo,
+        request: RequestType,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if !github::is_galaxy_updater() {
+            return;
+        }
+        let Some(update) = &version.galaxy_update else {
+            return;
+        };
+        let already_offered = self
+            .dialog_version
+            .as_ref()
+            .and_then(|v| v.galaxy_update.as_ref())
+            .is_some_and(|previous| {
+                previous.tag == update.tag
+                    && (update.channel != "nightly"
+                        || previous.source_commit == update.source_commit)
+            });
+        self.dialog_version = Some(version.clone());
+        if !already_offered || request == RequestType::ManualCheck {
+            self.request_update_dialog(ctx);
+        }
+    }
+
+    pub fn request_update_dialog(&mut self, ctx: &mut ModelContext<Self>) {
+        if self.dialog_version.is_some() {
+            self.dialog_pending = true;
+            ctx.emit(AutoupdateStateEvent::UpdateAvailable);
+        }
+    }
+
+    pub fn has_pending_dialog(&self) -> bool {
+        self.dialog_pending
+    }
+
+    pub fn acknowledge_dialog(&mut self) {
+        self.dialog_pending = false;
+    }
+
+    pub fn can_retry_dialog_download(&self) -> bool {
+        self.dialog_version.is_some()
+            && self.last_check_error.is_some()
+            && self.stage == AutoupdateStage::NoUpdateAvailable
+    }
+
+    pub fn retry_dialog_download(&mut self, ctx: &mut ModelContext<Self>) {
+        if self.can_retry_dialog_download() {
+            // Reuse fresh signed discovery. A moved release invalidates that cache and
+            // goes back through discovery, including its normal rate-limit handling.
+            self.enqueue_request(RequestType::Poll, ctx);
+        }
+    }
+
     pub fn status_message(&self) -> String {
         match &self.stage {
             AutoupdateStage::CheckingForUpdate => "Checking for updates…".to_owned(),
@@ -430,8 +508,13 @@ impl AutoupdateState {
                 "Downloading and verifying the update…".to_owned()
             }
             AutoupdateStage::Updating { .. } => "Installing the update…".to_owned(),
-            AutoupdateStage::UpdateReady { new_version, .. }
-            | AutoupdateStage::UpdatedPendingRestart { new_version } => {
+            AutoupdateStage::UpdatedPendingRestart { new_version } => {
+                format!(
+                    "Restart Galaxy to use {}.",
+                    update_version_label(new_version)
+                )
+            }
+            AutoupdateStage::UpdateReady { new_version, .. } => {
                 let ready = format!(
                     "{} is ready to install and restart.",
                     update_version_label(new_version)
@@ -498,6 +581,7 @@ impl AutoupdateState {
                 new_version,
                 update_id,
             }) => {
+                self.offer_update_dialog(new_version, request_type, ctx);
                 self.download_new_update(update_id.clone(), request_type, new_version.clone(), ctx);
                 // We report the update status after attempting to download the update.
                 return;
@@ -507,6 +591,7 @@ impl AutoupdateState {
                 update_id,
             }) => {
                 // UpdateReady::Yes means the update has already been downloaded.
+                self.offer_update_dialog(new_version, request_type, ctx);
                 //
                 // If so, and we're already in AutoupdateStage::UpdateReady for this version, that
                 // means we'd previously downloaded and unpacked the update but did not restart.
@@ -532,6 +617,11 @@ impl AutoupdateState {
                 ctx.emit(AutoupdateStateEvent::UpdateAvailable);
             }
             Ok(UpdateReady::No) => {
+                if github::is_galaxy_updater() {
+                    self.dialog_version = None;
+                    self.dialog_pending = false;
+                    self.downloaded_update = None;
+                }
                 self.stage = AutoupdateStage::NoUpdateAvailable;
                 log::info!("No update available");
             }
@@ -555,6 +645,29 @@ impl AutoupdateState {
         ctx: &mut ModelContext<AutoupdateState>,
     ) {
         self.stage = AutoupdateStage::DownloadingUpdate;
+        let (progress_tx, progress_rx) = async_channel::bounded(1);
+        self.download_progress =
+            new_version
+                .galaxy_update
+                .as_ref()
+                .map(|update| DownloadProgress {
+                    update_id: update_id.clone(),
+                    bytes_written: 0,
+                    total_bytes: update.asset_size,
+                });
+        let progress_id = update_id.clone();
+        ctx.spawn_stream_local(
+            progress_rx,
+            move |me, bytes_written, ctx| {
+                if let Some(progress) = me.download_progress.as_mut().filter(|progress| {
+                    progress.update_id == progress_id && bytes_written > progress.bytes_written
+                }) {
+                    progress.bytes_written = bytes_written;
+                    ctx.emit(AutoupdateStateEvent::DownloadProgress);
+                }
+            },
+            |_, _| {},
+        );
         ctx.notify();
 
         // We're downloading `new_version` as update `update_id`.
@@ -571,6 +684,7 @@ impl AutoupdateState {
                 update_id.clone(),
                 last_successful_update_id,
                 self.server_api.clone(),
+                progress_tx,
             ),
             move |autoupdate_state, download_ready, ctx| {
                 autoupdate_state.on_download_update_complete(
@@ -584,6 +698,13 @@ impl AutoupdateState {
         );
     }
 
+    /// Bytes written and signed package size for the active Galaxy update.
+    pub fn download_progress(&self) -> Option<(u64, u64)> {
+        self.download_progress
+            .as_ref()
+            .map(|progress| (progress.bytes_written, progress.total_bytes))
+    }
+
     fn on_download_update_complete(
         &mut self,
         request_type: RequestType,
@@ -592,6 +713,7 @@ impl AutoupdateState {
         download_ready: Result<DownloadReady>,
         ctx: &mut ModelContext<AutoupdateState>,
     ) {
+        self.download_progress = None;
         let was_update_available = match download_ready {
             Ok(DownloadReady::Yes) => {
                 self.clear_old_autoupdate_dirs(&update_id, ctx);
@@ -628,7 +750,7 @@ impl AutoupdateState {
                 // briefly while asleep, but the network call to download gets cancelled when
                 // returning to sleep. So we fail silently and wait for the next update poll.
                 self.stage = self.retained_download_stage();
-                Err(e)
+                Err(e.context("Could not download the update"))
             }
         };
 
@@ -660,7 +782,7 @@ impl AutoupdateState {
     ) {
         self.checked_successfully = update_available.is_ok();
         self.last_check_error = update_available.as_ref().err().map(|error| {
-            format!("Could not complete the update check: {}", error)
+            format!("Update failed: {error:#}")
                 .chars()
                 .filter(|character| !character.is_control())
                 .take(300)
@@ -695,7 +817,11 @@ impl AutoupdateState {
 
     fn retained_download_stage(&self) -> AutoupdateStage {
         if github::is_galaxy_updater() {
-            if let Some(download) = &self.downloaded_update {
+            if let Some(download) = self
+                .downloaded_update
+                .as_ref()
+                .filter(|download| self.dialog_version.as_ref() == Some(&download.version))
+            {
                 return AutoupdateStage::UpdateReady {
                     new_version: download.version.clone(),
                     update_id: download.update_id.clone(),
@@ -815,6 +941,8 @@ pub enum AutoupdateStateEvent {
     },
     /// Emitted when an update is available.
     UpdateAvailable,
+    /// New transfer counters for the visible update dialog.
+    DownloadProgress,
 }
 
 impl Entity for AutoupdateState {
@@ -998,6 +1126,7 @@ async fn download_update(
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     last_successful_update_id: Option<String>,
     server_api: Arc<ServerApi>,
+    progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
     if !github::is_galaxy_updater() && ChannelState::app_version().is_none() {
         log::info!("No tag set, not performing autoupdate.");
@@ -1006,11 +1135,11 @@ async fn download_update(
 
     cfg_if::cfg_if! {
         if #[cfg(target_os = "macos")] {
-            mac::download_update_and_cleanup(&version_info, &update_id, last_successful_update_id.as_deref(), server_api.http_client()).await
+            mac::download_update_and_cleanup(&version_info, &update_id, last_successful_update_id.as_deref(), server_api.http_client(), progress).await
         } else if #[cfg(target_os = "linux")] {
-            linux::download_update_and_cleanup(&version_info, &update_id, server_api.http_client()).await
+            linux::download_update_and_cleanup(&version_info, &update_id, server_api.http_client(), progress).await
         } else if #[cfg(windows)] {
-            windows::download_update_and_cleanup(&version_info, &update_id, server_api.http_client()).await
+            windows::download_update_and_cleanup(&version_info, &update_id, server_api.http_client(), progress).await
         } else {
             Err(anyhow::anyhow!("Not implemented"))
         }

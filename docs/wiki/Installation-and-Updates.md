@@ -81,9 +81,9 @@ The complete checksum manifest covers multiple platforms and the update metadata
 
 ## Update Galaxy
 
-In an official updater-enabled build, open **Settings → About → Check for updates**. When an update is ready, use the displayed download/install/restart controls.
+Official builds show a dialog when an update is available. It shows download progress and release notes, then offers installation once the package is verified. Choose **Later** to keep working while the download continues. Reopen it under **Settings → About → View update details**, or select **Check for updates** to check manually.
 
-The app authenticates a signed Ed25519 update manifest, then checks the selected payload's name, size, and SHA-256 before installation. Stable and Nightly are fixed by the installed binary: a Nightly or older Beta follows Nightly, while a tagged build follows stable. Install the desired track manually to change tracks.
+The app authenticates a signed Ed25519 update manifest, then checks the selected payload's name, size, and SHA-256 before installation. Nightly and older Beta builds follow the rolling Nightly and offer an update when its source commit differs from the installed one. Tagged builds offer only a strictly higher stable version. Install the desired track manually to change tracks.
 
 Platform behavior differs:
 

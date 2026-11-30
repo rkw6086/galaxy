@@ -4,10 +4,6 @@ pub(crate) fn build_channel() -> &'static str {
     env!("GALAXY_BUILD_CHANNEL")
 }
 
-pub(crate) fn nightly_id() -> Option<&'static str> {
-    option_env!("GALAXY_BUILD_NIGHTLY_ID").filter(|value| !value.is_empty())
-}
-
 pub(crate) fn artifact_identity() -> Option<&'static str> {
     option_env!("GALAXY_BUILD_ARTIFACT_IDENTITY").filter(|value| !value.is_empty())
 }

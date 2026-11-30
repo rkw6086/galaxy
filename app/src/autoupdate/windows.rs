@@ -140,6 +140,7 @@ pub(super) async fn download_update_and_cleanup(
     version_info: &VersionInfo,
     _update_id: &str,
     client: &http_client::Client,
+    progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
     if version_info.galaxy_update.is_some() {
         cleanup_completed_galaxy_installers();
@@ -159,7 +160,7 @@ pub(super) async fn download_update_and_cleanup(
             path,
             version: version_info.clone(),
         };
-        super::github::download_verified(version_info, &installer.path).await?;
+        super::github::download_verified(version_info, &installer.path, progress).await?;
         // Keep the last verified installer until its replacement is complete.
         *GALAXY_INSTALLER.lock() = Some(installer);
         cleanup_completed_galaxy_installers();

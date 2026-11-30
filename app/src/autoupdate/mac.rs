@@ -430,9 +430,16 @@ pub(super) async fn download_update_and_cleanup(
     update_id: &str,
     last_successful_update_id: Option<&str>,
     client: &http_client::Client,
+    progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
-    let result =
-        download_and_extract_binary(ChannelState::channel(), version_info, update_id, client).await;
+    let result = download_and_extract_binary(
+        ChannelState::channel(),
+        version_info,
+        update_id,
+        client,
+        progress,
+    )
+    .await;
     if result.is_err() {
         cleanup_all_except(last_successful_update_id).await;
     }
@@ -664,6 +671,7 @@ async fn download_and_extract_binary(
     version_info: &VersionInfo,
     update_id: &str,
     client: &http_client::Client,
+    progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
     if version_info.galaxy_update.is_none() && super::github::is_galaxy_updater() {
         bail!("Galaxy updates require signed release metadata");
@@ -702,7 +710,7 @@ async fn download_and_extract_binary(
         async_fs::create_dir_all(&download_dir).await?;
     }
 
-    let dmg_path = download_dmg(&channel, version_info, update_id, client).await?;
+    let dmg_path = download_dmg(&channel, version_info, update_id, client, progress).await?;
 
     // Mount the downloaded dmg so we can copy out the binary.
     let mut mounted = MountedDmg {
@@ -830,10 +838,11 @@ async fn download_dmg(
     version_info: &VersionInfo,
     update_id: &str,
     client: &http_client::Client,
+    progress: async_channel::Sender<u64>,
 ) -> Result<PathBuf> {
     let dmg_file = dmg_path(channel, version_info, update_id);
     if version_info.galaxy_update.is_some() {
-        super::github::download_verified(version_info, &dmg_file).await?;
+        super::github::download_verified(version_info, &dmg_file, progress).await?;
         return Ok(dmg_file);
     }
     // TODO: Use a streaming fetch and and provide an api for tracking progress

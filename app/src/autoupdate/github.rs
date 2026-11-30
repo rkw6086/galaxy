@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use channel_versions::{GalaxyUpdate, VersionInfo};
@@ -89,6 +89,8 @@ struct CheckCache {
     checked_at: i64,
     attempted_at: i64,
     blocked_until: i64,
+    // A different Nightly binary must rediscover the rolling release before offering it.
+    checked_for_commit: Option<String>,
     version: Option<VersionInfo>,
 }
 
@@ -402,13 +404,6 @@ fn version_tuple(version: &str) -> Result<(u64, u64, u64)> {
     Ok((parts[1].parse()?, parts[2].parse()?, parts[3].parse()?))
 }
 
-fn build_tuple(build: &str) -> Result<(u64, u64)> {
-    let parts = BUILD
-        .captures(build)
-        .context("Invalid Nightly build identity")?;
-    Ok((parts[2].parse()?, parts[3].parse()?))
-}
-
 fn platform() -> Result<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Ok("macos-aarch64"),
@@ -452,7 +447,6 @@ fn validate_manifest(manifest: &Manifest) -> Result<()> {
             "%m%d%Y%H%M%S",
         )
         .context("Invalid readable Nightly build date")?;
-        build_tuple(build)?;
     } else {
         ensure!(
             manifest.build_id.is_none() && manifest.artifact_identity == manifest.version,
@@ -663,7 +657,11 @@ pub async fn fetch_version(manual: bool) -> Result<VersionInfo> {
         cache.blocked_until <= now,
         "GitHub updates are temporarily rate limited. Try again after the cooldown."
     );
-    if !manual && now.saturating_sub(cache.checked_at) < NORMAL_INTERVAL {
+    let installed_commit = (track()? == "nightly").then_some(build_info::SOURCE_COMMIT);
+    if !manual
+        && cache.checked_for_commit.as_deref() == installed_commit
+        && now.saturating_sub(cache.checked_at) < NORMAL_INTERVAL
+    {
         if let Some(version) = cache.version.as_ref() {
             if validate_version(version).is_ok() {
                 return Ok(version.clone());
@@ -679,6 +677,7 @@ pub async fn fetch_version(manual: bool) -> Result<VersionInfo> {
     let result = fetch_from_github(&client()?).await;
     if let Ok(version) = &result {
         cache.checked_at = now;
+        cache.checked_for_commit = installed_commit.map(str::to_owned);
         cache.version = Some(version.clone());
         cache.blocked_until = 0;
         write_cache(&cache)?;
@@ -691,16 +690,11 @@ pub fn should_update(version: &VersionInfo) -> Result<bool> {
     if manifest.channel == "release" {
         return Ok(version_tuple(&manifest.version)? > version_tuple(env!("CARGO_PKG_VERSION"))?);
     }
-    let available = build_tuple(
-        manifest
-            .build_id
-            .as_deref()
-            .context("Nightly build identity is missing")?,
-    )?;
-    let current = build_info::nightly_id().context(
-        "This Nightly has no installed build identity; install a current Nightly manually",
-    )?;
-    Ok(available > build_tuple(current)?)
+    ensure!(
+        SOURCE.is_match(build_info::SOURCE_COMMIT),
+        "This build has no full Nightly source commit. Install a current Nightly manually."
+    );
+    Ok(manifest.source_commit != build_info::SOURCE_COMMIT)
 }
 
 fn validate_version(version: &VersionInfo) -> Result<Manifest> {
@@ -755,7 +749,11 @@ pub fn verify_download(version: &VersionInfo, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub async fn download_verified(version: &VersionInfo, path: &Path) -> Result<()> {
+pub async fn download_verified(
+    version: &VersionInfo,
+    path: &Path,
+    progress: async_channel::Sender<u64>,
+) -> Result<()> {
     ensure!(
         is_galaxy_updater(),
         "This build cannot install Galaxy updates."
@@ -802,6 +800,7 @@ pub async fn download_verified(version: &VersionInfo, path: &Path) -> Result<()>
     futures::pin_mut!(stream);
     let mut count = 0_u64;
     let mut digest = Sha256::new();
+    let mut last_report = Instant::now();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
         count = count
@@ -813,6 +812,11 @@ pub async fn download_verified(version: &VersionInfo, path: &Path) -> Result<()>
         );
         digest.update(&chunk);
         output.write_all(&chunk).await?;
+        if count == update.asset_size || last_report.elapsed() >= Duration::from_millis(100) {
+            // Keep the latest count if rendering is slower than the transfer.
+            let _ = progress.force_send(count);
+            last_report = Instant::now();
+        }
     }
     output.sync_all().await?;
     drop(output);

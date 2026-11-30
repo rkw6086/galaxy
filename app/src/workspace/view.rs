@@ -19,6 +19,7 @@ mod tab_grouping;
 #[cfg(test)]
 #[path = "view_tests.rs"]
 pub(crate) mod tests;
+mod update_dialog;
 mod vertical_tabs;
 #[cfg(target_family = "wasm")]
 mod wasm_view;
@@ -759,6 +760,11 @@ enum FocusRegion {
     PaneGroup,
     RightPanel,
     Other,
+}
+
+struct OpenUpdateDialog {
+    modal: ViewHandle<Modal<update_dialog::UpdateDialog>>,
+    previous_region: FocusRegion,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -1911,6 +1917,7 @@ pub struct Workspace {
     delete_conversation_confirmation_dialog: ViewHandle<DeleteConversationConfirmationDialog>,
     resource_center_view: ViewHandle<ResourceCenterView>,
     command_search_view: ViewHandle<CommandSearchView>,
+    update_dialog: Option<OpenUpdateDialog>,
     autoupdate_unable_to_update_banner_dismissed: bool,
     autoupdate_unable_to_launch_new_version: bool,
     reauth_banner_dismissed: bool,
@@ -4035,10 +4042,17 @@ impl Workspace {
         ctx.observe(&tips_completed, Workspace::on_tips_model_changed);
 
         let autoupdate_handle = AutoupdateState::handle(ctx);
-        ctx.subscribe_to_model(&autoupdate_handle, |_view, _handle, evt, ctx| {
-            if let AutoupdateStateEvent::UpdateAvailable = evt {
+        ctx.subscribe_to_model(&autoupdate_handle, |view, state, evt, ctx| match evt {
+            AutoupdateStateEvent::UpdateAvailable => {
+                view.show_pending_update_dialog(ctx);
                 ctx.notify();
             }
+            AutoupdateStateEvent::CheckComplete { .. }
+                if view.update_dialog.is_some() && state.as_ref(ctx).dialog_version().is_none() =>
+            {
+                view.close_update_dialog(ctx);
+            }
+            _ => {}
         });
 
         ctx.subscribe_to_model(
@@ -4334,6 +4348,7 @@ impl Workspace {
             delete_conversation_confirmation_dialog,
             resource_center_view,
             command_search_view,
+            update_dialog: None,
             autoupdate_unable_to_update_banner_dismissed: false,
             autoupdate_unable_to_launch_new_version: false,
             reauth_banner_dismissed: false,
@@ -4450,6 +4465,7 @@ impl Workspace {
             crate::bedrock_smoke_test::schedule(ctx);
         }
 
+        ws.show_pending_update_dialog(ctx);
         ws
     }
 
@@ -16235,6 +16251,9 @@ impl Workspace {
 
     /// Close all overlays in this workspace and the active pane group.
     fn close_all_overlays(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.update_dialog.is_some() {
+            self.close_update_dialog(ctx);
+        }
         self.current_workspace_state.close_all_modals();
         self.close_tab_bar_overflow_menu(ctx);
         self.close_all_chip_menus(ctx);
@@ -16373,9 +16392,10 @@ impl Workspace {
         ctx: &mut ViewContext<Self>,
     ) {
         // If the invite modal is open, don't show the palette since it won't be visible anyway
-        if !self
-            .current_workspace_state
-            .is_any_non_palette_modal_open(ctx)
+        if self.update_dialog.is_none()
+            && !self
+                .current_workspace_state
+                .is_any_non_palette_modal_open(ctx)
         {
             let is_palette_mode_already_open =
                 self.palette.as_ref(ctx).is_mode_enabled(palette_mode, ctx)
@@ -16668,6 +16688,61 @@ impl Workspace {
             }
             _ => {}
         }
+    }
+
+    fn show_pending_update_dialog(&mut self, ctx: &mut ViewContext<Self>) {
+        if !AutoupdateState::as_ref(ctx).has_pending_dialog()
+            || !ctx.windows().app_is_active()
+            || ctx.windows().active_window() != Some(self.window_id)
+        {
+            return;
+        }
+        if self.update_dialog.is_some() {
+            AutoupdateState::handle(ctx).update(ctx, |state, _| state.acknowledge_dialog());
+            return;
+        }
+        let previous_region = self.current_focus_region(ctx);
+        if previous_region == FocusRegion::Other
+            || self.current_workspace_state.is_any_modal_open(ctx)
+            || self.current_workspace_state.is_native_quit_modal_open
+        {
+            // Let the current interaction finish. Workspace focus changes revisit the offer.
+            return;
+        }
+        AutoupdateState::handle(ctx).update(ctx, |state, _| state.acknowledge_dialog());
+        let modal = ctx.add_typed_action_view(|ctx| {
+            let body = ctx.add_typed_action_view(update_dialog::UpdateDialog::new);
+            Modal::new(Some("Galaxy update".into()), body, ctx)
+                .with_modal_style(UiComponentStyles {
+                    width: Some(490.),
+                    ..Default::default()
+                })
+                .with_max_height_percentage(0.9)
+        });
+        ctx.subscribe_to_view(&modal, |view, _, event, ctx| {
+            if matches!(event, ModalEvent::Close) {
+                view.close_update_dialog(ctx);
+            }
+        });
+        ctx.focus(&modal);
+        self.update_dialog = Some(OpenUpdateDialog {
+            modal,
+            previous_region,
+        });
+        ctx.notify();
+    }
+
+    fn close_update_dialog(&mut self, ctx: &mut ViewContext<Self>) {
+        if let Some(dialog) = self.update_dialog.take() {
+            if dialog.modal.is_self_or_child_focused(ctx) {
+                match dialog.previous_region {
+                    FocusRegion::LeftPanel => self.focus_left_region_entry(ctx),
+                    FocusRegion::RightPanel => self.focus_right_region_entry(ctx),
+                    _ => self.focus_active_tab(ctx),
+                }
+            }
+        }
+        ctx.notify();
     }
 
     fn manual_check_for_update(&self, ctx: &mut ViewContext<Self>) {
@@ -20241,6 +20316,9 @@ impl Workspace {
         dialog: AlertDialogWithCallbacks<AppModalCallback>,
         ctx: &mut ViewContext<Self>,
     ) {
+        if self.update_dialog.is_some() {
+            self.close_update_dialog(ctx);
+        }
         self.native_modal.update(ctx, |view, ctx| {
             view.set_alert_dialog(dialog);
             ctx.notify();
@@ -20585,6 +20663,7 @@ impl Workspace {
                 if cached_window_is_active
                     && (did_window_change_focus || (app_became_active && platform_window_is_active))
                 {
+                    self.show_pending_update_dialog(ctx);
                     if let Some(terminal_view) = self
                         .active_tab_pane_group()
                         .as_ref(ctx)
@@ -29245,6 +29324,10 @@ impl View for Workspace {
             );
         }
 
+        if let Some(dialog) = &self.update_dialog {
+            stack.add_child(ChildView::new(&dialog.modal).finish());
+        }
+
         if self.current_workspace_state.is_native_quit_modal_open {
             stack.add_positioned_overlay_child(
                 ChildView::new(&self.native_modal).finish(),
@@ -29533,8 +29616,18 @@ impl View for Workspace {
     }
 
     fn on_focus(&mut self, focus_ctx: &FocusContext, ctx: &mut ViewContext<Self>) {
+        // Global navigation can focus a different panel without closing workspace overlays.
+        if self
+            .update_dialog
+            .as_ref()
+            .is_some_and(|dialog| !dialog.modal.is_self_or_child_focused(ctx))
+        {
+            self.close_update_dialog(ctx);
+        }
         if focus_ctx.is_self_focused() {
             self.focus_active_tab(ctx);
+        } else {
+            self.show_pending_update_dialog(ctx);
         }
     }
 

@@ -24,11 +24,13 @@ use crate::workspace::WorkspaceAction;
 #[derive(Clone, Debug, PartialEq)]
 pub enum AboutPageAction {
     CheckForUpdates,
+    ShowUpdateDialog,
 }
 
 pub struct AboutPageView {
     page: PageType<Self>,
     check_button: ViewHandle<ActionButton>,
+    details_button: ViewHandle<ActionButton>,
     restart_button: ViewHandle<ActionButton>,
     download_button: ViewHandle<ActionButton>,
 }
@@ -43,6 +45,10 @@ impl AboutPageView {
             ActionButton::new("Install update and restart", SecondaryTheme)
                 .on_click(|ctx| ctx.dispatch_typed_action(WorkspaceAction::ApplyUpdate))
         });
+        let details_button = ctx.add_typed_action_view(|_| {
+            ActionButton::new("View update details", SecondaryTheme)
+                .on_click(|ctx| ctx.dispatch_typed_action(AboutPageAction::ShowUpdateDialog))
+        });
         let download_button = ctx.add_typed_action_view(|_| {
             ActionButton::new("Download update", SecondaryTheme)
                 .on_click(|ctx| ctx.dispatch_typed_action(WorkspaceAction::DownloadNewVersion))
@@ -54,6 +60,7 @@ impl AboutPageView {
         let view = AboutPageView {
             page: PageType::new_monolith(AboutPageWidget, None, false),
             check_button,
+            details_button,
             restart_button,
             download_button,
         };
@@ -90,6 +97,8 @@ impl TypedActionView for AboutPageView {
                 AutoupdateState::handle(ctx)
                     .update(ctx, |state, ctx| state.manually_check_for_update(ctx));
             }
+            AboutPageAction::ShowUpdateDialog => AutoupdateState::handle(ctx)
+                .update(ctx, |state, ctx| state.request_update_dialog(ctx)),
         }
     }
 }
@@ -194,7 +203,10 @@ impl SettingsWidget for AboutPageWidget {
                     .finish(),
             );
             content.add_child(ChildView::new(&view.check_button).finish());
-            match autoupdate::get_update_state(app) {
+            if state.dialog_version().is_some() {
+                content.add_child(ChildView::new(&view.details_button).finish());
+            }
+            match state.stage() {
                 AutoupdateStage::UpdateReady { .. }
                 | AutoupdateStage::UpdatedPendingRestart { .. } => {
                     content.add_child(ChildView::new(&view.restart_button).finish());

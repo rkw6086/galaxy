@@ -48,6 +48,7 @@ pub(super) async fn download_update_and_cleanup(
     version_info: &VersionInfo,
     _update_id: &str,
     client: &http_client::Client,
+    progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
     if let Some(update) = &version_info.galaxy_update {
         if !update.asset_name.ends_with("_amd64.deb") || !supports_galaxy_package_install().await {
@@ -57,7 +58,7 @@ pub(super) async fn download_update_and_cleanup(
             .prefix("galaxy-update-")
             .tempdir()?;
         let path = directory.path().join("galaxy-update.deb");
-        super::github::download_verified(version_info, &path).await?;
+        super::github::download_verified(version_info, &path, progress).await?;
         *GALAXY_PACKAGE.lock() = Some(Arc::new(GalaxyPackage {
             _directory: directory,
             path,
