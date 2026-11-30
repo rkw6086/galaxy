@@ -1128,6 +1128,7 @@ pub struct AcpProviderConfig {
 
 impl AcpProviderConfig {
     pub(crate) fn new(
+        id: String,
         name: String,
         agent_id: String,
         command: String,
@@ -1135,7 +1136,7 @@ impl AcpProviderConfig {
         config_options: Vec<AcpConfigOptionSettings>,
     ) -> Self {
         Self {
-            id: uuid::Uuid::new_v4().to_string(),
+            id,
             enabled: true,
             name,
             agent_id,

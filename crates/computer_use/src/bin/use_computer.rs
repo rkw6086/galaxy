@@ -225,8 +225,15 @@ async fn main() {
 
     // A manual CLI invocation also explicitly initiates computer use, so it must be able to
     // request access before the actor's nonprompting checks.
-    if let Err(error) = computer_use::request_screen_capture_access() {
+    let access = if actions.is_empty() {
+        computer_use::request_screen_capture_access()
+    } else {
+        computer_use::request_control_access()
+    };
+    if let Err(error) = access {
         eprintln!("Error: {error}");
+        #[cfg(target_os = "macos")]
+        eprintln!("For the standalone CLI, grant access to the app macOS lists for this terminal.");
         std::process::exit(1);
     }
     let mut actor = computer_use::create_actor();

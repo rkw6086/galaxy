@@ -26,7 +26,7 @@ if [[ "$(source /etc/os-release; echo $ID $ID_LIKE)" = *"debian"* ]]; then
     python-is-python3
     # Development headers for various libraries, needed when compiling
     # certain Rust crate dependencies.
-    libssl-dev libfreetype-dev libexpat1-dev libgit2-dev
+    libssl-dev libfreetype-dev libexpat1-dev libgit2-dev libwebkit2gtk-4.1-dev
     # libs needed for loading system fonts
     libfontconfig1-dev
     # Needed in wasm compilation for parsing the version of wasm-bindgen

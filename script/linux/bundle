@@ -201,15 +201,19 @@ export APPIMAGE_NAME="$APP_NAME-$BUILD_ARCH.AppImage"
 # If we only want to check that compilation will succeed, perform the checks
 # then exit.  We use this script to invoke `cargo check` to ensure that we are
 # using the same feature flags and profile that we would be using in production.
+intro_args=()
+if [[ "$ARTIFACT" == app ]]; then
+  intro_args=(-p galaxy-intro --bin galaxy-intro)
+fi
 if [[ "$CHECK_ONLY" == "true" ]]; then
-  cargo check -p galaxy --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
+  cargo check -p galaxy "${intro_args[@]}" --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
   exit 0
 fi
 
 # Build the binary.
 if [[ "$BUILD" == "true" ]]; then
   echo "Building and bundling Galaxy for channel $RELEASE_CHANNEL and bundle id $BUNDLE_ID"
-  cargo build -p galaxy --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
+  cargo build -p galaxy "${intro_args[@]}" --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
 
   echo "Making debug copy of '$EXECUTABLE_PATH' at '$DEBUG_EXECUTABLE_PATH'"
   cp "$EXECUTABLE_PATH" "$DEBUG_EXECUTABLE_PATH"
@@ -217,6 +221,9 @@ if [[ "$BUILD" == "true" ]]; then
   echo "Stripping debug symbols from '$EXECUTABLE_PATH'"
   # Strip all symbols to keep the shipped OSS binary small.
   "${WARP_MUSL_STRIP:-strip}" --strip-all "$EXECUTABLE_PATH"
+  if [[ "$ARTIFACT" == app ]]; then
+    "${WARP_MUSL_STRIP:-strip}" --strip-all "$CARGO_TARGET_OUTPUT_DIR/galaxy-intro"
+  fi
 else
   echo 'Skipping `cargo build` step due to --skip-build argument'
 fi

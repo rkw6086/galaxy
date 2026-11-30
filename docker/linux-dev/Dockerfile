@@ -17,7 +17,7 @@ RUN apt-get update \
             python-is-python3 \
             # Development headers for various libraries, needed when compiling
             # certain Rust crate dependencies.
-            libssl-dev libfreetype-dev libexpat1-dev \
+            libssl-dev libfreetype-dev libexpat1-dev libwebkit2gtk-4.1-dev \
             # Runtime libraries for X11.
             xserver-xorg libxcursor1 \
             # Open-source Vulkan drivers and OpenGL-related utilities from the

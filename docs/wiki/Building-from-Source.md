@@ -50,7 +50,7 @@ sudo apt-get install -y --no-install-recommends \
   libgit2-dev libfontconfig1-dev libasound2-dev libclang-dev clang \
   libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libegl1-mesa-dev \
-  libgl1-mesa-dev libdbus-1-dev protobuf-compiler libprotobuf-dev
+  libgl1-mesa-dev libdbus-1-dev libwebkit2gtk-4.1-dev protobuf-compiler libprotobuf-dev
 ```
 
 If `rustup` is not installed, install it using the [official Rust installer](https://rustup.rs/); the repository's [Rust installation helper](https://github.com/rkw6086/galaxy/blob/master/script/install_rust) uses that same source. Then install the pinned toolchain:
@@ -69,7 +69,7 @@ export PKG_CONFIG=/usr/bin/pkg-config
 export PROTOC=/usr/bin/protoc
 export PROTOC_INCLUDE=/usr/include
 protoc --version
-CARGO_BUILD_JOBS=2 cargo build --bin galaxy-oss
+CARGO_BUILD_JOBS=2 cargo build --bin galaxy-oss --bin galaxy-intro
 ```
 
 Both Protobuf packages matter: the compiler alone does not provide the complete well-known `.proto` include files that the build uses. `PROTOC_INCLUDE` points at the SDK's include root. Setting `PKG_CONFIG` explicitly avoids accidentally using a different package-manager installation when resolving Ubuntu libraries.
@@ -106,15 +106,15 @@ The Windows bootstrap can install Rust, Visual Studio Build Tools, CMake, Inno S
 From the repository root:
 
 ```bash
-cargo build --bin galaxy-oss
+cargo build --bin galaxy-oss --bin galaxy-intro
 ```
 
-The desktop binary is `galaxy-oss`; `galaxy` is the Cargo package name. The workspace's default app run target is also `galaxy-oss`. This distinction matters when selecting `--bin` or bundling an artifact.
+The desktop binary is `galaxy-oss`. The `galaxy-intro` executable beside it plays the welcome animation in a Tauri webview. Ordinary Cargo builds use a checked-in React bundle. When editing the intro, run `npm ci` and `npm run build` in `crates/galaxy_intro/ui`, then commit the updated source and `dist` directory. The Windows intro uses WebView2. On Linux the portable archive needs WebKitGTK 4.1.
 
 For resource-constrained Linux development machines, the repository commonly limits parallel compiler jobs:
 
 ```bash
-CARGO_BUILD_JOBS=2 cargo build --bin galaxy-oss
+CARGO_BUILD_JOBS=2 cargo build --bin galaxy-oss --bin galaxy-intro
 ```
 
 The local agent workflow in `AGENTS.md` verifies feature and bug-fix changes with `cargo build` only. Do not use app launch as a substitute for that required compile check. Native UI behavior still needs manual verification on a suitable target desktop; document separately what was built and what was exercised interactively.

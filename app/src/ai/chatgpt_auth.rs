@@ -115,16 +115,14 @@ impl ChatGPTAuthModel {
     }
 
     /// Explicit connection always starts a fresh browser OAuth flow with PKCE.
-    pub(crate) fn connect(&mut self, ctx: &mut ModelContext<Self>) {
-        let Some(generation) = self.begin_sign_in() else {
-            return;
-        };
+    pub(crate) fn connect(&mut self, ctx: &mut ModelContext<Self>) -> Option<u64> {
+        let generation = self.begin_sign_in()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let (redirect_uri, callback_rx) = match start_oauth_callback_server(cancelled.clone()) {
             Ok(server) => server,
             Err(error) => {
                 self.fail(error, ctx);
-                return;
+                return None;
             }
         };
         let code_verifier = random_urlsafe_string(32);
@@ -135,7 +133,7 @@ impl ChatGPTAuthModel {
             Ok(url) => url,
             Err(error) => {
                 self.fail(error, ctx);
-                return;
+                return None;
             }
         };
 
@@ -190,6 +188,13 @@ impl ChatGPTAuthModel {
                 );
             },
         );
+        Some(generation)
+    }
+
+    pub(crate) fn pending_sign_in(&self) -> Option<u64> {
+        self.sign_in_cancel
+            .as_ref()
+            .map(|_| self.sign_in_generation)
     }
 
     fn fail(&mut self, error: String, ctx: &mut ModelContext<Self>) {
@@ -206,12 +211,24 @@ impl ChatGPTAuthModel {
         }
     }
 
-    pub(crate) fn cancel_sign_in(&mut self, ctx: &mut ModelContext<Self>) {
+    pub(crate) fn cancel_sign_in(&mut self, generation: u64, ctx: &mut ModelContext<Self>) {
+        if self.sign_in_generation != generation {
+            return;
+        }
         if let Some(cancelled) = self.sign_in_cancel.take() {
             cancelled.store(true, Ordering::SeqCst);
             self.sign_in_generation += 1;
             self.refresh.invalidate();
-            self.set_state(ChatGPTAuthState::NotConnected, ctx);
+            let state = if self
+                .record
+                .as_ref()
+                .is_some_and(|record| record.credentials(now()).is_ok() || record.can_refresh())
+            {
+                ChatGPTAuthState::Connected
+            } else {
+                ChatGPTAuthState::NotConnected
+            };
+            self.set_state(state, ctx);
         }
     }
 

@@ -2844,8 +2844,11 @@ fn launch(ctx: &mut galaxyui::AppContext, app_state: Option<AppState>, launch_mo
                 timer.mark_interval_end("WINDOWS_CREATED");
             });
 
-            if cfg!(target_os = "macos") && matches!(launch_mode, LaunchMode::App { .. }) {
-                full_disk_access::prompt_on_startup(ctx);
+            #[cfg(not(target_family = "wasm"))]
+            if matches!(launch_mode, LaunchMode::App { .. }) {
+                if !root_view::provider_setup::show_on_startup(ctx) && cfg!(target_os = "macos") {
+                    full_disk_access::prompt_on_startup(ctx);
+                }
             }
 
             #[cfg(feature = "local_fs")]

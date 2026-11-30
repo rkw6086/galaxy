@@ -1,0 +1,4 @@
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>When you use Computer Use, Galaxy shares screenshots with your selected model so it can see the apps you ask it to control.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>A command or script you run in Galaxy can use Apple events to interact with another app.</string>

@@ -85,6 +85,10 @@ while (( "$#" )); do
   esac
 done
 
+intro_profile="$TARGET_PROFILE_DIR"
+[[ $intro_profile != debug ]] || intro_profile=dev
+cargo build --profile "$intro_profile" -p galaxy-intro
+
 rm -rf "$WARP_APP_PATH"
 
 pushd app > /dev/null
@@ -92,6 +96,8 @@ echo "Bundling app (bin: $WARP_BIN_NAME)..."
 cargo bundle --bin "$WARP_BIN_NAME" --features "$FEATURES" $PARAMS
 echo "Successfully bundled..."
 popd > /dev/null
+
+install -m 755 "$TARGET_DIR/$TARGET_PROFILE_DIR/galaxy-intro" "$WARP_APP_PATH/Contents/MacOS/galaxy-intro"
 
 if [[ ",$FEATURES," =~ ",cocoa_sentry," ]]; then
   echo "Copying Sentry framework into app bundle..."

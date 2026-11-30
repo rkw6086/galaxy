@@ -17,6 +17,7 @@ use galaxyui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 use pathfinder_color::ColorU;
+use settings::Setting;
 
 pub(super) fn model_catalog_table(
     state: TableStateHandle,
@@ -141,9 +142,24 @@ const PROVIDER_TYPE_OPTIONS: &[(ProviderSetupProviderType, &str, &str)] = &[
         "Use an Anthropic API key or a Claude Code authorization token with Galaxy’s own tools.",
     ),
     (
+        ProviderSetupProviderType::Gemini,
+        "Google Gemini",
+        "Connect to the Gemini API using your Google API key.",
+    ),
+    (
+        ProviderSetupProviderType::VertexAI,
+        "Google Vertex AI",
+        "Connect a Google Cloud project using Application Default Credentials.",
+    ),
+    (
         ProviderSetupProviderType::Bedrock,
         "AWS Bedrock",
-        "Use the AWS Bedrock credentials and model configuration already managed by Galaxy.",
+        "Set up or edit Galaxy’s AWS Bedrock connection.",
+    ),
+    (
+        ProviderSetupProviderType::Acp,
+        "Claude Code",
+        "Use Claude Code as an external agent through the Agent Client Protocol.",
     ),
 ];
 
@@ -161,8 +177,27 @@ pub struct BedrockProviderDraft {
     pub models: Vec<BedrockModelConfig>,
 }
 
+impl BedrockProviderDraft {
+    pub(super) fn from_settings(app: &AppContext) -> Self {
+        let settings = crate::settings::AISettings::as_ref(app);
+        Self {
+            name: settings.bedrock_connection_name.value().clone(),
+            auth_method: *settings.bedrock_auth_method.value(),
+            profile: settings.bedrock_profile.value().clone(),
+            region: settings.bedrock_region.value().clone(),
+            cross_region_inference: *settings.bedrock_cross_region_inference.value(),
+            auto_login: *settings.bedrock_auto_login.value(),
+            auth_refresh_command: settings.bedrock_auth_refresh_command.value().clone(),
+            access_key_id: settings.bedrock_access_key_id.value().clone(),
+            secret_access_key: settings.bedrock_secret_access_key.value().clone(),
+            models: settings.bedrock_models.value().clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AcpProviderDraft {
+    pub id: String,
     pub name: String,
     pub agent_id: String,
     pub command: String,
@@ -281,6 +316,8 @@ pub struct ProviderSetupView {
     acp_agent_id_editor: ViewHandle<EditorView>,
     acp_command_editor: ViewHandle<EditorView>,
     acp_args_editor: ViewHandle<EditorView>,
+    #[cfg(not(target_family = "wasm"))]
+    chatgpt_signin_generation: Option<u64>,
     chatgpt_connect_mouse_state: MouseStateHandle,
     claude_connect_mouse_state: MouseStateHandle,
     claude_signin_abort: Option<futures::future::AbortHandle>,
@@ -496,6 +533,7 @@ impl ProviderSetupView {
                 models: Vec::new(),
             },
             draft_acp: AcpProviderDraft {
+                id: uuid::Uuid::new_v4().to_string(),
                 name: String::new(),
                 agent_id: "claude-acp".to_string(),
                 command: String::new(),
@@ -522,6 +560,8 @@ impl ProviderSetupView {
             acp_agent_id_editor,
             acp_command_editor,
             acp_args_editor,
+            #[cfg(not(target_family = "wasm"))]
+            chatgpt_signin_generation: None,
             chatgpt_connect_mouse_state: MouseStateHandle::default(),
             claude_connect_mouse_state: MouseStateHandle::default(),
             claude_signin_abort: None,
@@ -600,6 +640,14 @@ impl ProviderSetupView {
         }
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub fn choose_provider(&mut self, ctx: &mut ViewContext<Self>) {
+        self.begin_create(ProviderSetupProviderType::OpenAI, ctx);
+        self.step = ProviderSetupStep::ProviderType;
+        self.provider_type_locked = false;
+        self.update_next_button(ctx);
+    }
+
     pub fn begin_create(
         &mut self,
         provider_type: ProviderSetupProviderType,
@@ -631,6 +679,7 @@ impl ProviderSetupView {
             models: Vec::new(),
         };
         self.draft_acp = AcpProviderDraft {
+            id: uuid::Uuid::new_v4().to_string(),
             name: String::new(),
             agent_id: "claude-acp".to_string(),
             command: String::new(),
@@ -1123,6 +1172,12 @@ impl ProviderSetupView {
 
         match step {
             ProviderSetupStep::ProviderType => {
+                self.cancel_acp_setup();
+                if self.claude_signin_abort.is_some() {
+                    self.cancel_claude_signin();
+                }
+                #[cfg(not(target_family = "wasm"))]
+                self.cancel_chatgpt_signin(ctx);
                 self.step = ProviderSetupStep::ProviderType;
                 self.discovery_state = DiscoveryState::Idle;
                 self.update_next_button(ctx);
@@ -1318,25 +1373,35 @@ impl ProviderSetupView {
 
         let provider = self.draft_provider();
         let existing_models = self.draft_models.clone();
+        let generation = self.acp_discovery_generation;
         ctx.spawn(
             async move { LLMPreferences::discover_openai_provider_models(provider).await },
-            move |me, result, ctx| match result {
-                Ok(models) => {
-                    me.draft_models = crate::ai::llms::merge_discovered_chatgpt_subscription_models(
-                        &existing_models,
-                        models,
-                    );
-                    me.discovery_state = DiscoveryState::Idle;
-                    me.step = ProviderSetupStep::Models;
-                    me.sync_model_switches(ctx);
-                    me.update_next_button(ctx);
-                    ctx.focus(&me.name_editor);
-                    ctx.notify();
+            move |me, result, ctx| {
+                if generation != me.acp_discovery_generation
+                    || me.provider_type != ProviderSetupProviderType::ChatGPTSubscription
+                    || me.step != ProviderSetupStep::Discover
+                {
+                    return;
                 }
-                Err(error) => {
-                    me.discovery_state = DiscoveryState::Failed(error);
-                    me.update_next_button(ctx);
-                    ctx.notify();
+                match result {
+                    Ok(models) => {
+                        me.draft_models =
+                            crate::ai::llms::merge_discovered_chatgpt_subscription_models(
+                                &existing_models,
+                                models,
+                            );
+                        me.discovery_state = DiscoveryState::Idle;
+                        me.step = ProviderSetupStep::Models;
+                        me.sync_model_switches(ctx);
+                        me.update_next_button(ctx);
+                        ctx.focus(&me.name_editor);
+                        ctx.notify();
+                    }
+                    Err(error) => {
+                        me.discovery_state = DiscoveryState::Failed(error);
+                        me.update_next_button(ctx);
+                        ctx.notify();
+                    }
                 }
             },
         );
@@ -1390,6 +1455,11 @@ impl ProviderSetupView {
             .finish()
     }
 
+    fn supports_provider(kind: ProviderSetupProviderType) -> bool {
+        kind != ProviderSetupProviderType::Acp
+            || (cfg!(unix) && galaxy_core::features::FeatureFlag::AgentClientProtocol.is_enabled())
+    }
+
     fn render_provider_type(&self, appearance: &Appearance) -> Box<dyn galaxyui::Element> {
         let description = Text::new(
             "Choose how Galaxy should connect to this provider.",
@@ -1402,6 +1472,7 @@ impl ProviderSetupView {
         let cards = PROVIDER_TYPE_OPTIONS
             .iter()
             .enumerate()
+            .filter(|(_, (kind, _, _))| Self::supports_provider(*kind))
             .map(|(index, (_, _, description))| {
                 let button = ChildView::new(&self.provider_type_buttons[index]).finish();
                 Container::new(
@@ -1448,6 +1519,14 @@ impl ProviderSetupView {
                     .finish(),
             )
             .finish()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn cancel_chatgpt_signin(&mut self, ctx: &mut ViewContext<Self>) {
+        if let Some(generation) = self.chatgpt_signin_generation.take() {
+            ChatGPTAuthModel::handle(ctx)
+                .update(ctx, |model, ctx| model.cancel_sign_in(generation, ctx));
+        }
     }
 
     fn cancel_claude_signin(&mut self) {
@@ -1588,7 +1667,8 @@ impl ProviderSetupView {
         appearance: &Appearance,
         app: &AppContext,
     ) -> Box<dyn galaxyui::Element> {
-        let state = ChatGPTAuthModel::as_ref(app).state();
+        let model = ChatGPTAuthModel::as_ref(app);
+        let state = model.state();
         let mut children = vec![Self::render_label(appearance, "ChatGPT authorization")];
         let description = match &state {
             ChatGPTAuthState::NotConnected => "Connect your ChatGPT subscription to continue.",
@@ -1616,7 +1696,7 @@ impl ProviderSetupView {
             state,
             ChatGPTAuthState::AwaitingBrowser | ChatGPTAuthState::ExchangingToken
         );
-        {
+        if !pending || self.chatgpt_signin_generation == model.pending_sign_in() {
             children.push(
                 appearance
                     .ui_builder()
@@ -2512,6 +2592,13 @@ impl View for ProviderSetupView {
         "ProviderSetupView"
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn on_window_closed(&mut self, ctx: &mut ViewContext<Self>) {
+        self.cancel_chatgpt_signin(ctx);
+        self.cancel_claude_signin();
+        self.cancel_acp_setup();
+    }
+
     fn render(&self, app: &AppContext) -> Box<dyn galaxyui::Element> {
         let appearance = Appearance::as_ref(app);
         let content = match self.step {
@@ -2536,12 +2623,12 @@ impl TypedActionView for ProviderSetupView {
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         match action {
             ProviderSetupViewAction::SelectProvider(kind) => {
+                if !Self::supports_provider(*kind) {
+                    return;
+                }
                 if self.provider_type != *kind {
                     #[cfg(not(target_family = "wasm"))]
-                    if self.provider_type == ProviderSetupProviderType::ChatGPTSubscription {
-                        ChatGPTAuthModel::handle(ctx)
-                            .update(ctx, |model, ctx| model.cancel_sign_in(ctx));
-                    }
+                    self.cancel_chatgpt_signin(ctx);
                     self.cancel_claude_signin();
                     self.draft_api_key = None;
                     self.claude_credentials_available = false;
@@ -2551,6 +2638,10 @@ impl TypedActionView for ProviderSetupView {
                 self.provider_type = *kind;
                 self.draft_name = Self::default_name(*kind).to_string();
                 self.draft_base_url = Self::default_base_url(*kind).to_string();
+                if *kind == ProviderSetupProviderType::Bedrock {
+                    self.draft_bedrock = BedrockProviderDraft::from_settings(ctx);
+                    self.draft_name.clone_from(&self.draft_bedrock.name);
+                }
                 if matches!(*kind, ProviderSetupProviderType::ChatGPTSubscription) {
                     self.draft_api_key = None;
                 }
@@ -2619,12 +2710,7 @@ impl TypedActionView for ProviderSetupView {
             ProviderSetupViewAction::Back => match self.step {
                 ProviderSetupStep::ProviderType => {}
                 ProviderSetupStep::Configure => {
-                    if self.provider_type_locked {
-                        return;
-                    }
-                    self.step = ProviderSetupStep::ProviderType;
-                    self.update_next_button(ctx);
-                    ctx.notify();
+                    self.jump_to_step(ProviderSetupStep::ProviderType, ctx)
                 }
                 ProviderSetupStep::Discover => {
                     self.cancel_acp_setup();
@@ -2643,10 +2729,7 @@ impl TypedActionView for ProviderSetupView {
                 self.cancel_acp_setup();
                 self.cancel_claude_signin();
                 #[cfg(not(target_family = "wasm"))]
-                if self.provider_type == ProviderSetupProviderType::ChatGPTSubscription {
-                    ChatGPTAuthModel::handle(ctx)
-                        .update(ctx, |model, ctx| model.cancel_sign_in(ctx));
-                }
+                self.cancel_chatgpt_signin(ctx);
                 self.discovery_state = DiscoveryState::Idle;
                 ctx.emit(ProviderSetupViewEvent::Close);
             }
@@ -2690,11 +2773,15 @@ impl TypedActionView for ProviderSetupView {
             }
             ProviderSetupViewAction::ConnectChatGPT => {
                 #[cfg(not(target_family = "wasm"))]
-                ChatGPTAuthModel::handle(ctx).update(ctx, |model, ctx| model.connect(ctx));
+                if let Some(generation) =
+                    ChatGPTAuthModel::handle(ctx).update(ctx, |model, ctx| model.connect(ctx))
+                {
+                    self.chatgpt_signin_generation = Some(generation);
+                }
             }
             ProviderSetupViewAction::CancelChatGPTSignIn => {
                 #[cfg(not(target_family = "wasm"))]
-                ChatGPTAuthModel::handle(ctx).update(ctx, |model, ctx| model.cancel_sign_in(ctx));
+                self.cancel_chatgpt_signin(ctx);
             }
             ProviderSetupViewAction::ConnectClaude => {
                 #[cfg(not(target_family = "wasm"))]

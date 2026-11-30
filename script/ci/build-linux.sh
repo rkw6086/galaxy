@@ -37,10 +37,10 @@ export GALAXY_BUILD_CHANNEL=$channel
 export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 target=x86_64-unknown-linux-gnu
 features=autoupdate,release_bundle,gui,galaxy_control_cli
-cargo build --locked --release --target "$target" --bin galaxy-oss --bin generate_settings_schema --features "$features"
+cargo build --locked --release --target "$target" --bin galaxy-oss --bin galaxy-intro --bin generate_settings_schema --features "$features"
 binary_dir="$CARGO_TARGET_DIR/$target/release"
-[[ -x $binary_dir/galaxy-oss && -x $binary_dir/generate_settings_schema ]] || fail 'Built executables are missing.'
-strip --strip-unneeded "$binary_dir/galaxy-oss"
+[[ -x $binary_dir/galaxy-oss && -x $binary_dir/galaxy-intro && -x $binary_dir/generate_settings_schema ]] || fail 'Built executables are missing.'
+strip --strip-unneeded "$binary_dir/galaxy-oss" "$binary_dir/galaxy-intro"
 schema="$CARGO_TARGET_DIR/settings_schema.json"
 "$binary_dir/generate_settings_schema" --channel oss "$schema"
 resources="$CARGO_TARGET_DIR/galaxy-resources"
@@ -75,7 +75,7 @@ mv "$deb" "$GALAXY_RELEASE_DIR/${stem}_amd64.deb"
 
 portable="$CARGO_TARGET_DIR/galaxy-portable/Galaxy"
 mkdir -p "$portable"
-install -m 755 "$binary_dir/galaxy-oss" "$portable/galaxy-oss"
+install -m 755 "$binary_dir/galaxy-oss" "$binary_dir/galaxy-intro" "$portable/"
 cp -R "$resources" "$portable/resources"
 install -m 644 app/channels/oss/icon/no-padding/512x512.png "$portable/galaxy.png"
 tar -czf "$GALAXY_RELEASE_DIR/${stem}_linux_x86_64.tar.gz" -C "$(dirname "$portable")" Galaxy

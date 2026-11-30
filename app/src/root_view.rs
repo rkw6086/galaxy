@@ -1,3 +1,8 @@
+#[cfg(not(target_family = "wasm"))]
+mod provider_onboarding;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod provider_setup;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
@@ -261,6 +266,8 @@ impl CreateEnvironmentArg {
 }
 
 pub fn init(app: &mut AppContext) {
+    #[cfg(not(target_family = "wasm"))]
+    provider_onboarding::init(app);
     app.register_binding_validator::<RootView>(is_binding_pty_compliant);
 
     app.add_global_action("root_view:open_from_restored", open_from_restored);
@@ -457,6 +464,15 @@ pub fn init(app: &mut AppContext) {
     ]);
 
     app.register_editable_bindings([
+        #[cfg(not(target_family = "wasm"))]
+        EditableBinding::new(
+            "root_view:open_galaxy_setup",
+            "Open Galaxy Setup",
+            RootViewAction::OpenGalaxySetup,
+        )
+        .with_group(bindings::BindingGroup::Settings.as_str())
+        .with_context_predicate(id!("RootView"))
+        .with_enabled(|| ChannelState::channel().is_local_first()),
         // Register a binding to toggle fullscreen on Linux and Windows.
         EditableBinding::new(
             "root_view:toggle_fullscreen",
@@ -1637,6 +1653,8 @@ enum AuthOnboardingState {
 
 pub struct RootView {
     auth_onboarding_state: AuthOnboardingState,
+    #[cfg(not(target_family = "wasm"))]
+    provider_setup: Option<provider_setup::Presentation>,
     server_time: Option<Arc<ServerTime>>,
     auth_view: ViewHandle<AuthView>,
     auth_override_view: ViewHandle<AuthOverrideWarningModal>,
@@ -1744,6 +1762,8 @@ impl RootView {
 
         let root_view = Self {
             auth_onboarding_state,
+            #[cfg(not(target_family = "wasm"))]
+            provider_setup: None,
             server_time: None,
             auth_view,
             auth_override_view,
@@ -3130,6 +3150,11 @@ impl RootView {
     }
 
     pub fn focus(&mut self, ctx: &mut ViewContext<Self>) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(setup) = &self.provider_setup {
+            ctx.focus(&setup.view);
+            return true;
+        }
         if let Some(modal) = &self.paste_auth_token_modal {
             ctx.focus(modal);
             ctx.notify();
@@ -3290,6 +3315,13 @@ impl View for RootView {
     }
 
     fn on_focus(&mut self, focus_ctx: &FocusContext, ctx: &mut ViewContext<Self>) {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(setup) = &self.provider_setup {
+            if !setup.view.is_self_or_child_focused(ctx) {
+                ctx.focus(&setup.view);
+            }
+            return;
+        }
         if focus_ctx.is_self_focused() {
             self.focus(ctx);
         } else if self.paste_auth_token_modal.is_some() {
@@ -3315,6 +3347,10 @@ impl View for RootView {
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(setup) = &self.provider_setup {
+            return ChildView::new(&setup.view).finish();
+        }
         let child = match &self.auth_onboarding_state {
             AuthOnboardingState::Auth(_) => ChildView::new(&self.auth_view).finish(),
             AuthOnboardingState::ConfirmIncomingAuth(_) => {
@@ -3393,6 +3429,8 @@ impl View for RootView {
 
 #[derive(Clone, Debug)]
 pub enum RootViewAction {
+    #[cfg(not(target_family = "wasm"))]
+    OpenGalaxySetup,
     ToggleQuakeModeWindow,
     ShowOrHideNonQuakeModeWindows,
     ToggleFullscreen,
@@ -3403,6 +3441,10 @@ impl TypedActionView for RootView {
     type Action = RootViewAction;
     fn handle_action(&mut self, action: &RootViewAction, ctx: &mut ViewContext<Self>) {
         match action {
+            #[cfg(not(target_family = "wasm"))]
+            RootViewAction::OpenGalaxySetup => {
+                self.open_provider_setup(provider_setup::Entry::Replay, ctx)
+            }
             RootViewAction::ToggleQuakeModeWindow => {
                 let global_resource_handles =
                     GlobalResourceHandlesProvider::as_ref(ctx).get().clone();

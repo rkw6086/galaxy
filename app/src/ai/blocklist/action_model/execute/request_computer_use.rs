@@ -96,7 +96,7 @@ impl RequestComputerUseExecutor {
         ActionExecution::Async {
             execute_future: Box::pin(async move {
                 let result = async {
-                    computer_use::request_screen_capture_access()?;
+                    computer_use::request_control_access()?;
                     actor
                         .perform_actions(
                             &[],

@@ -1,0 +1,13 @@
+[package]
+name = "galaxy-intro"
+version = "0.1.0"
+edition = "2021"
+authors.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+tauri = { version = "2.13", default-features = false, features = ["wry", "compression", "x11", "custom-protocol"] }
+
+[build-dependencies]
+tauri-build = "2.8"

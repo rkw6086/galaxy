@@ -64,6 +64,9 @@ mkdir -p "$OPT_DIR"
 # Move the binary from usr/bin/ to opt/warpdotdev/<package>/.
 echo "Relocating binary to $OPT_DIR/$WARP_BINARY_NAME"
 mv "$SRC_BIN" "$OPT_DIR/$WARP_BINARY_NAME"
+# WebKitGTK loads matching process helpers from the system installation.
+# Ship the intro as built, just like the portable tarball, using the host WebKit.
+install -m 755 "$(dirname "$WARP_BUNDLED_RESOURCES_DIR")/galaxy-intro" "$OPT_DIR/galaxy-intro"
 
 # Create a relative symlink so usr/bin/<name> still resolves to the binary.
 # From usr/bin/ to opt/warpdotdev/<package>/ is ../../opt/warpdotdev/<package>/.

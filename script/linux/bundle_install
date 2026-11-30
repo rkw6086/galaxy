@@ -34,6 +34,7 @@ fi
 install -D "$EXECUTABLE_PATH" "${TARGET_DIR}${OPT_DIR}/$BINARY_NAME"
 # Only install desktop file and icons if the artifact is "app"
 if [[ "$ARTIFACT" == "app" ]]; then
+  install -D "$(dirname "$EXECUTABLE_PATH")/galaxy-intro" "${TARGET_DIR}${OPT_DIR}/galaxy-intro"
   # Normal app packages expose both command-line entrypoints through the same
   # channel-specific Galaxy executable. The Galaxy AI wrapper preserves its
   # invocation name, while Galaxy Control also selects the isolated control

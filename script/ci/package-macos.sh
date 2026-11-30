@@ -50,7 +50,7 @@ done
 [[ ${GALAXY_DMG_PYTHON:-} == /* && -x $GALAXY_DMG_PYTHON ]] || fail 'Prepare the pinned headless DMG tools before signing.'
 
 app="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle/osx/Galaxy.app"
-[[ -x "$app/Contents/MacOS/galaxy-oss" && -x "$app/Contents/PlugIns/GalaxyDockTilePlugin.docktileplugin/Contents/MacOS/GalaxyDockTilePlugin" ]] || fail 'Build the complete app first.'
+[[ -x "$app/Contents/MacOS/galaxy-oss" && -x "$app/Contents/MacOS/galaxy-intro" && -x "$app/Contents/PlugIns/GalaxyDockTilePlugin.docktileplugin/Contents/MacOS/GalaxyDockTilePlugin" ]] || fail 'Build the complete app first.'
 bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 bundle_channel=$(/usr/libexec/PlistBuddy -c 'Print :GalaxyBuildChannel' "$app/Contents/Info.plist")
 bundle_commit=$(/usr/libexec/PlistBuddy -c 'Print :GalaxySourceCommit' "$app/Contents/Info.plist")
@@ -182,7 +182,8 @@ while IFS= read -r -d '' executable; do
   kind=$(/usr/bin/file -b "$executable")
   [[ $kind == *Mach-O* ]] || continue
   signing_args=(--force --timestamp --options runtime --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY")
-  if [[ $kind == *executable* ]]; then
+  # The onboarding helper uses the system webview and needs no app entitlements.
+  if [[ $kind == *executable* && $executable != "$app/Contents/MacOS/galaxy-intro" ]]; then
     entitlements="$work/entitlements.plist"
     [[ $(basename "$executable") == node ]] && entitlements="$work/node-entitlements.plist"
     signing_args+=(--entitlements "$entitlements")

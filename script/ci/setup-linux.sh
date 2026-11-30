@@ -37,7 +37,7 @@ valid_license_tool() {
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   build-essential cmake pkg-config libssl-dev libfreetype-dev libexpat1-dev \
-  libgit2-dev libfontconfig1-dev libasound2-dev libclang-dev clang \
+  libwebkit2gtk-4.1-dev libgit2-dev libfontconfig1-dev libasound2-dev libclang-dev clang \
   libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libegl1-mesa-dev \
   libgl1-mesa-dev libdbus-1-dev protobuf-compiler libprotobuf-dev fakeroot dpkg-dev

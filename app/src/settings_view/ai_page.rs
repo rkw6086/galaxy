@@ -662,7 +662,7 @@ pub struct AISettingsPageView {
     // Profile views
     profile_views: Vec<ViewHandle<ExecutionProfileView>>,
     add_profile_button: ViewHandle<ActionButton>,
-    provider_setup_body: ViewHandle<ProviderSetupView>,
+    provider_editor: ViewHandle<ProviderConnectionEditor>,
     inline_provider_setup: Option<InlineProviderSetupState>,
 
     // Custom model router views (gated on FeatureFlag::CustomModelRouters)
@@ -672,7 +672,74 @@ pub struct AISettingsPageView {
     add_router_button: ViewHandle<ActionButton>,
 }
 
-impl AISettingsPageView {
+pub(crate) struct ProviderConnectionEditor {
+    provider_setup_body: ViewHandle<ProviderSetupView>,
+}
+
+pub(crate) enum ProviderConnectionEvent {
+    Saved(String),
+    Cancelled,
+}
+
+impl Entity for ProviderConnectionEditor {
+    type Event = ProviderConnectionEvent;
+}
+
+impl View for ProviderConnectionEditor {
+    fn ui_name() -> &'static str {
+        "ProviderConnectionEditor"
+    }
+
+    fn render(&self, _: &AppContext) -> Box<dyn Element> {
+        ChildView::new(&self.provider_setup_body).finish()
+    }
+
+    fn on_focus(&mut self, focus: &galaxyui::FocusContext, ctx: &mut ViewContext<Self>) {
+        if focus.is_self_focused() {
+            ctx.focus(&self.provider_setup_body);
+        }
+    }
+}
+
+impl ProviderConnectionEditor {
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn cancel(&mut self, ctx: &mut ViewContext<Self>) {
+        self.provider_setup_body.update(ctx, |body, ctx| {
+            body.handle_action(&ProviderSetupViewAction::Cancel, ctx);
+        });
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn new_for_onboarding(ctx: &mut ViewContext<Self>) -> Self {
+        let editor = Self::new(ctx);
+        editor
+            .provider_setup_body
+            .update(ctx, |body, ctx| body.choose_provider(ctx));
+        editor
+    }
+
+    fn new(ctx: &mut ViewContext<Self>) -> Self {
+        let provider_setup_body = ctx.add_typed_action_view(ProviderSetupView::new);
+        ctx.subscribe_to_view(&provider_setup_body, |me, _, event, ctx| match event {
+            ProviderSetupViewEvent::Close => ctx.emit(ProviderConnectionEvent::Cancelled),
+            ProviderSetupViewEvent::RequestAcpDiscovery(draft) => {
+                #[cfg(not(target_family = "wasm"))]
+                me.refresh_acp_discovery_for_draft(draft, ctx);
+            }
+            ProviderSetupViewEvent::SaveOpenAI {
+                editing_index,
+                provider,
+            } => me.save_provider_setup(*editing_index, provider.clone(), ctx),
+            ProviderSetupViewEvent::SaveBedrock(draft) => {
+                me.save_bedrock_provider(draft.clone(), ctx)
+            }
+            ProviderSetupViewEvent::SaveAcp(draft) => me.save_acp_provider(draft.clone(), ctx),
+        });
+        Self {
+            provider_setup_body,
+        }
+    }
+
     #[cfg(not(target_family = "wasm"))]
     fn refresh_acp_discovery_for_draft(
         &mut self,
@@ -869,7 +936,9 @@ impl AISettingsPageView {
             },
         );
     }
+}
 
+impl AISettingsPageView {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
         let is_any_ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
 
@@ -1587,21 +1656,9 @@ impl AISettingsPageView {
             button.set_disabled(!is_any_ai_enabled, ctx);
         });
 
-        let provider_setup_body = ctx.add_typed_action_view(ProviderSetupView::new);
-        ctx.subscribe_to_view(&provider_setup_body, |me, _, event, ctx| match event {
-            ProviderSetupViewEvent::Close => me.clear_inline_provider_setup(ctx),
-            ProviderSetupViewEvent::RequestAcpDiscovery(draft) => {
-                #[cfg(not(target_family = "wasm"))]
-                me.refresh_acp_discovery_for_draft(draft, ctx);
-            }
-            ProviderSetupViewEvent::SaveOpenAI {
-                editing_index,
-                provider,
-            } => me.save_provider_setup(*editing_index, provider.clone(), ctx),
-            ProviderSetupViewEvent::SaveBedrock(draft) => {
-                me.save_bedrock_provider(draft.clone(), ctx)
-            }
-            ProviderSetupViewEvent::SaveAcp(draft) => me.save_acp_provider(draft.clone(), ctx),
+        let provider_editor = ctx.add_view(ProviderConnectionEditor::new);
+        ctx.subscribe_to_view(&provider_editor, |me, _, _, ctx| {
+            me.clear_inline_provider_setup(ctx);
         });
 
         let agent_toolbar_inline_editor = ctx.add_typed_action_view(|ctx| {
@@ -1698,7 +1755,7 @@ impl AISettingsPageView {
             conversation_layout_dropdown,
             profile_views,
             add_profile_button,
-            provider_setup_body,
+            provider_editor,
             inline_provider_setup: None,
             #[cfg(feature = "local_fs")]
             router_views,
@@ -1720,7 +1777,7 @@ impl AISettingsPageView {
         ctx.notify();
     }
 
-    fn provider_setup_type_for_kind(kind: OpenAIProviderKind) -> ProviderSetupProviderType {
+    fn provider_section_for_kind(kind: OpenAIProviderKind) -> ProviderSetupProviderType {
         match kind {
             OpenAIProviderKind::OpenAI => ProviderSetupProviderType::OpenAI,
             OpenAIProviderKind::LiteLLM => ProviderSetupProviderType::LiteLLM,
@@ -1728,9 +1785,15 @@ impl AISettingsPageView {
                 ProviderSetupProviderType::ChatGPTSubscription
             }
             OpenAIProviderKind::Anthropic => ProviderSetupProviderType::Anthropic,
-            OpenAIProviderKind::Gemini => ProviderSetupProviderType::Gemini,
-            OpenAIProviderKind::VertexAI => ProviderSetupProviderType::VertexAI,
+            // Settings groups Google connection cards under the OpenAI provider section.
+            OpenAIProviderKind::Gemini | OpenAIProviderKind::VertexAI => {
+                ProviderSetupProviderType::OpenAI
+            }
         }
+    }
+
+    fn provider_setup_body(&self, app: &AppContext) -> ViewHandle<ProviderSetupView> {
+        self.provider_editor.as_ref(app).provider_setup_body.clone()
     }
 
     fn begin_inline_provider_create(
@@ -1738,7 +1801,7 @@ impl AISettingsPageView {
         provider_type: ProviderSetupProviderType,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.provider_setup_body
+        self.provider_setup_body(ctx)
             .update(ctx, |body, ctx| body.begin_create(provider_type, ctx));
         self.inline_provider_setup = Some(InlineProviderSetupState { provider_type });
         ctx.notify();
@@ -1753,8 +1816,8 @@ impl AISettingsPageView {
         else {
             return;
         };
-        let provider_type = Self::provider_setup_type_for_kind(provider.kind);
-        self.provider_setup_body.update(ctx, |body, ctx| {
+        let provider_type = Self::provider_section_for_kind(provider.kind);
+        self.provider_setup_body(ctx).update(ctx, |body, ctx| {
             body.begin_edit(provider_index, provider, ctx)
         });
         self.inline_provider_setup = Some(InlineProviderSetupState { provider_type });
@@ -1762,21 +1825,9 @@ impl AISettingsPageView {
     }
 
     fn begin_inline_bedrock_setup(&mut self, ctx: &mut ViewContext<Self>) {
-        let settings = AISettings::as_ref(ctx);
-        let draft = BedrockProviderDraft {
-            name: settings.bedrock_connection_name.value().clone(),
-            auth_method: *settings.bedrock_auth_method.value(),
-            profile: settings.bedrock_profile.value().clone(),
-            region: settings.bedrock_region.value().clone(),
-            cross_region_inference: *settings.bedrock_cross_region_inference.value(),
-            auto_login: *settings.bedrock_auto_login.value(),
-            auth_refresh_command: settings.bedrock_auth_refresh_command.value().clone(),
-            access_key_id: settings.bedrock_access_key_id.value().clone(),
-            secret_access_key: settings.bedrock_secret_access_key.value().clone(),
-            models: settings.bedrock_models.value().clone(),
-        };
-        self.provider_setup_body
-            .update(ctx, |body, ctx| body.begin_edit_bedrock(draft.clone(), ctx));
+        let draft = BedrockProviderDraft::from_settings(ctx);
+        self.provider_setup_body(ctx)
+            .update(ctx, |body, ctx| body.begin_edit_bedrock(draft, ctx));
         self.inline_provider_setup = Some(InlineProviderSetupState {
             provider_type: ProviderSetupProviderType::Bedrock,
         });
@@ -1787,7 +1838,9 @@ impl AISettingsPageView {
         self.inline_provider_setup = None;
         self.rebuild_active_subpage(ctx);
     }
+}
 
+impl ProviderConnectionEditor {
     fn save_provider_setup(
         &mut self,
         editing_index: Option<usize>,
@@ -1852,64 +1905,85 @@ impl AISettingsPageView {
                 crate::ai::claude_subscription::remove_credential(&reference, ctx);
             }
         }
-        self.clear_inline_provider_setup(ctx);
+        ctx.emit(ProviderConnectionEvent::Saved(provider.name));
     }
 
     fn save_bedrock_provider(&mut self, draft: BedrockProviderDraft, ctx: &mut ViewContext<Self>) {
-        AISettings::handle(ctx).update(ctx, |settings, ctx| {
-            report_if_error!(settings.bedrock_enabled.set_value(true, ctx));
-            report_if_error!(settings
+        let result = AISettings::handle(ctx).update(ctx, |settings, ctx| -> anyhow::Result<()> {
+            settings
                 .bedrock_auth_method
-                .set_value(draft.auth_method, ctx));
-            report_if_error!(settings.bedrock_profile.set_value(draft.profile, ctx));
-            report_if_error!(settings.bedrock_region.set_value(draft.region, ctx));
-            report_if_error!(settings
+                .set_value(draft.auth_method, ctx)?;
+            settings.bedrock_profile.set_value(draft.profile, ctx)?;
+            settings.bedrock_region.set_value(draft.region, ctx)?;
+            settings
                 .bedrock_cross_region_inference
-                .set_value(draft.cross_region_inference, ctx));
-            report_if_error!(settings.bedrock_auto_login.set_value(draft.auto_login, ctx));
-            report_if_error!(settings
+                .set_value(draft.cross_region_inference, ctx)?;
+            settings
+                .bedrock_auto_login
+                .set_value(draft.auto_login, ctx)?;
+            settings
                 .bedrock_auth_refresh_command
-                .set_value(draft.auth_refresh_command, ctx));
-            report_if_error!(settings
+                .set_value(draft.auth_refresh_command, ctx)?;
+            settings
                 .bedrock_access_key_id
-                .set_value(draft.access_key_id, ctx));
-            report_if_error!(settings
+                .set_value(draft.access_key_id, ctx)?;
+            settings
                 .bedrock_secret_access_key
-                .set_value(draft.secret_access_key, ctx));
-            report_if_error!(settings.bedrock_connection_name.set_value(draft.name, ctx));
-            report_if_error!(settings.bedrock_models.set_value(draft.models, ctx));
+                .set_value(draft.secret_access_key, ctx)?;
+            settings.bedrock_models.set_value(draft.models, ctx)?;
+            settings
+                .bedrock_connection_name
+                .set_value(draft.name.clone(), ctx)?;
+            settings.bedrock_enabled.set_value(true, ctx)
         });
-        self.clear_inline_provider_setup(ctx);
+        self.finish_save(draft.name, result, ctx);
     }
 
     fn save_acp_provider(&mut self, draft: AcpProviderDraft, ctx: &mut ViewContext<Self>) {
-        AISettings::handle(ctx).update(ctx, |settings, ctx| {
-            let legacy_provider = if settings.acp_providers.value().is_empty() {
-                settings.legacy_acp_provider()
-            } else {
-                None
-            };
+        let result = AISettings::handle(ctx).update(ctx, |settings, ctx| -> anyhow::Result<()> {
+            // Keep the same connection when the user retries a partial settings write.
             let mut providers = settings.acp_providers.value().clone();
-            if let Some(legacy_provider) = legacy_provider {
-                providers.push(legacy_provider);
+            if providers.is_empty() {
+                providers.extend(settings.legacy_acp_provider());
             }
+            providers.retain(|provider| provider.id != draft.id);
             providers.push(AcpProviderConfig::new(
+                draft.id,
                 draft.name.clone(),
                 draft.agent_id.clone(),
                 draft.command.clone(),
                 draft.args.clone(),
-                draft.config_options.clone(),
+                draft.config_options,
             ));
-            report_if_error!(settings.acp_enabled.set_value(true, ctx));
-            report_if_error!(settings.acp_providers.set_value(providers, ctx));
-            report_if_error!(settings.acp_agent_id.set_value(draft.agent_id, ctx));
-            report_if_error!(settings.acp_agent_command.set_value(draft.command, ctx));
-            report_if_error!(settings.acp_agent_args.set_value(draft.args, ctx));
-            report_if_error!(settings.acp_connection_name.set_value(draft.name, ctx));
+            settings.acp_providers.set_value(providers, ctx)?;
+            settings.acp_agent_id.set_value(draft.agent_id, ctx)?;
+            settings.acp_agent_command.set_value(draft.command, ctx)?;
+            settings.acp_agent_args.set_value(draft.args, ctx)?;
+            settings
+                .acp_connection_name
+                .set_value(draft.name.clone(), ctx)?;
+            settings.acp_enabled.set_value(true, ctx)
         });
-        self.clear_inline_provider_setup(ctx);
+        self.finish_save(draft.name, result, ctx);
     }
 
+    fn finish_save(&self, name: String, result: anyhow::Result<()>, ctx: &mut ViewContext<Self>) {
+        match result {
+            Ok(()) => ctx.emit(ProviderConnectionEvent::Saved(name)),
+            Err(error) => {
+                report_error!(error);
+                self.provider_setup_body.update(ctx, |body, ctx| {
+                    body.show_connection_error(
+                        "Could not save the provider connection.".to_owned(),
+                        ctx,
+                    );
+                });
+            }
+        }
+    }
+}
+
+impl AISettingsPageView {
     /// Set the active subpage and rebuild the widget list to show only relevant widgets.
     pub fn set_active_subpage(&mut self, subpage: Option<AISubpage>, ctx: &mut ViewContext<Self>) {
         if self.active_subpage != subpage {
@@ -3458,7 +3532,7 @@ impl TypedActionView for AISettingsPageView {
             }
             AISettingsPageAction::RefreshBedrockModels => {
                 self.begin_inline_bedrock_setup(ctx);
-                self.provider_setup_body.update(ctx, |body, ctx| {
+                self.provider_setup_body(ctx).update(ctx, |body, ctx| {
                     body.handle_action(&ProviderSetupViewAction::Next, ctx);
                 });
             }
@@ -7399,7 +7473,7 @@ impl ProviderSettingsWidget {
     }
 
     fn render_inline_setup(appearance: &Appearance, view: &AISettingsPageView) -> Box<dyn Element> {
-        Container::new(ChildView::new(&view.provider_setup_body).finish())
+        Container::new(ChildView::new(&view.provider_editor).finish())
             .with_padding(Padding::uniform(16.))
             .with_background(appearance.theme().surface_1())
             .with_border(Border::all(1.).with_border_fill(appearance.theme().outline()))

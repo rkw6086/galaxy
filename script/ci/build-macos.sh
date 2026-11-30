@@ -73,11 +73,12 @@ app="$CARGO_TARGET_DIR/$target/release/bundle/osx/Galaxy.app"
 [[ ! -e "$app" && ! -L "$app" ]] || fail 'Unsigned bundle already exists; use a fresh job target directory.'
 # The pinned cargo-bundle supports CARGO_BUNDLE_SKIP_BUILD but not --locked.
 # Compile with Cargo's lockfile protection first, then package that exact binary.
-cargo build --locked --release --target "$target" --bin galaxy-oss --bin generate_settings_schema --features "$features"
+cargo build --locked --release --target "$target" --bin galaxy-oss --bin galaxy-intro --bin generate_settings_schema --features "$features"
 (
   cd app
   CARGO_BUNDLE_SKIP_BUILD=1 cargo bundle --release --format osx --target "$target" --bin galaxy-oss --features "$features"
 )
+install -m 755 "$CARGO_TARGET_DIR/$target/release/galaxy-intro" "$app/Contents/MacOS/galaxy-intro"
 [[ -x "$app/Contents/MacOS/galaxy-oss" ]] || fail 'Galaxy executable missing from app bundle.'
 python3 - "$app/Contents/MacOS/galaxy-oss" <<'PY'
 import re, subprocess, sys
@@ -93,6 +94,7 @@ PY
 # Trim only the staged main executable before any app signatures are sealed;
 # keep exported symbols, executable UUIDs, and out-of-bundle debug artifacts.
 bash script/macos/prepare_distribution_binary "$app/Contents/MacOS/galaxy-oss"
+bash script/macos/prepare_distribution_binary "$app/Contents/MacOS/galaxy-intro"
 
 # app/build.rs currently stages this plug-in under the repository target directory,
 # independently of CARGO_TARGET_DIR. Copy its freshly built universal bundle.
@@ -111,6 +113,9 @@ version, channel, commit, build_id, identity, built_at = sys.argv[2:]
 path = app / 'Contents/Info.plist'
 with path.open('rb') as stream:
     data = plistlib.load(stream)
+for key in ('NSScreenCaptureUsageDescription', 'NSAppleEventsUsageDescription'):
+    if not isinstance(data.get(key), str) or not data[key].strip():
+        raise SystemExit(f'Missing {key} in the bundled Galaxy Info.plist')
 data.update(CFBundleVersion=version, CFBundleShortVersionString=version,
             WarpVersion=version, LSBackgroundOnly=False,
             GalaxyBuildChannel=channel, GalaxySourceCommit=commit,

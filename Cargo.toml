@@ -10,6 +10,7 @@ exclude = ["vendor/block"]
 # client. Integration-only and server-only crates remain outside default builds.
 default-members = [
   "app",
+  "crates/galaxy_intro",
   "crates/channel_versions",
   "crates/command",
   "crates/editor",

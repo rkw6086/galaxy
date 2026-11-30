@@ -2,6 +2,7 @@ mod activation;
 mod keyboard;
 mod keycode_cache;
 mod mouse;
+mod permissions;
 mod post;
 mod screenshot;
 mod util;
@@ -14,6 +15,7 @@ use post::PostTarget;
 use util::{display_scale_factor_for_window, main_display_scale_factor};
 
 use crate::{Action, ActionResult, Options, Target, TargetedAction};
+pub(crate) use permissions::{request_control_access, request_screen_capture_access};
 
 pub fn is_supported_on_current_platform() -> bool {
     true
@@ -23,10 +25,6 @@ pub fn is_supported_on_current_platform() -> bool {
 /// stack (focus-without-raise + window-targeted posting) is present, so this is always true.
 pub fn background_supported() -> bool {
     true
-}
-
-pub fn request_screen_capture_access() -> Result<(), String> {
-    screenshot::request_access()
 }
 
 /// Enumerates the on-screen windows as crate-level [`crate::WindowInfo`] records.
@@ -138,10 +136,12 @@ impl super::Actor for Actor {
         actions: &[TargetedAction],
         options: Options,
     ) -> Result<ActionResult, String> {
-        // Permission can be revoked between turns. Stop before posting input when we can no
-        // longer observe its result; only the initial request may trigger a permission prompt.
-        if !actions.is_empty() || options.screenshot_params.is_some() {
-            screenshot::check_access()?;
+        // Quartz can silently discard input when Accessibility is revoked between turns.
+        // Check the whole batch before posting even its first event.
+        if !actions.is_empty() || options.screenshot_params.is_some() || options.background_enabled
+        {
+            let sends_input = actions.iter().any(|a| !matches!(a.action, Action::Wait(_)));
+            permissions::check_access(sends_input)?;
         }
 
         // When background computer use is disabled, force the legacy full-screen path: ignore any

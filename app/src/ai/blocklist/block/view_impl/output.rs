@@ -3316,7 +3316,39 @@ fn render_use_computer(
         }
     }
 
-    renderable_action.render(app).finish()
+    computer_action_with_error(renderable_action, status.as_ref(), appearance)
+        .render(app)
+        .finish()
+}
+
+fn computer_action_with_error(
+    action: RenderableAction,
+    status: Option<&AIActionStatus>,
+    appearance: &Appearance,
+) -> RenderableAction {
+    let Some(AIActionStatus::Finished(result)) = status else {
+        return action;
+    };
+    match &result.result {
+        AIAgentActionResultType::RequestComputerUse(
+            crate::ai::agent::RequestComputerUseResult::Error(message),
+        )
+        | AIAgentActionResultType::UseComputer(crate::ai::agent::UseComputerResult::Error(
+            message,
+        )) => action.with_footer(
+            Text::new(
+                message.clone(),
+                appearance.ui_font_family(),
+                appearance.ui_font_size(),
+            )
+            .with_color(blended_colors::text_main(
+                appearance.theme(),
+                appearance.theme().surface_1(),
+            ))
+            .finish(),
+        ),
+        _ => action,
+    }
 }
 
 fn render_request_computer_use(
@@ -3365,7 +3397,9 @@ fn render_request_computer_use(
             .with_icon(action_icon(action_id, props.action_model, props.model, app).finish());
     }
 
-    renderable_action.render(app).finish()
+    computer_action_with_error(renderable_action, status.as_ref(), appearance)
+        .render(app)
+        .finish()
 }
 
 /// Renders the collapsible references footer

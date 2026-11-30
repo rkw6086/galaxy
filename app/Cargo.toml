@@ -937,6 +937,7 @@ category = "public.app-category.developer-tools"
 copyright = "© 2026, Samsung Electronics Co., Ltd."
 identifier = "com.galaxy.GalaxyOss"
 name = "Galaxy"
+osx_info_plist_exts = ["assets/resources/mac/GalaxyPrivacy.xml"]
 resources = ["assets/onboarding"]
 icon = ["channels/oss/icon/no-padding/512x512.png", "channels/oss/icon/no-padding/icon.ico"]
 short_description = "Galaxy - AI-powered terminal for development teams."

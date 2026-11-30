@@ -323,9 +323,13 @@ fi
 # then exit.  We use this script to invoke `cargo check` to ensure that we are
 # using the same feature flags and profile that we would be using in production.
 if [[ "$CHECK_ONLY" == "true" ]]; then
-  cargo check --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$DEFAULT_TARGET" --features "$FEATURES"
+  intro_args=()
+  if [[ "$ARTIFACT" == app ]]; then
+    intro_args=(--bin galaxy-intro)
+  fi
+  cargo check "${intro_args[@]}" --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$DEFAULT_TARGET" --features "$FEATURES"
   if [[ $UNIVERSAL_BINARY = true && "$ARTIFACT" != "cli" && "$ARTIFACT" != "galaxyctrl" ]]; then
-    cargo check --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$ADDITIONAL_TARGET" --features "$FEATURES"
+    cargo check --bin galaxy-intro --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$ADDITIONAL_TARGET" --features "$FEATURES"
   fi
   exit 0
 fi
@@ -357,11 +361,15 @@ if [[ "$ARTIFACT" == "app" ]]; then
     export CARGO_BUNDLE_SKIP_BUILD=1
   fi
 
+  if [[ $BUILD_BINARY == true ]]; then
+    cargo build --profile "$CARGO_PROFILE" --target "$DEFAULT_TARGET" -p galaxy-intro
+  fi
   pushd app > /dev/null
   echo "Building and bundling $DEFAULT_TARGET for channel $RELEASE_CHANNEL and bundle id $BUNDLE_ID with profile $CARGO_PROFILE"
   cargo bundle --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$DEFAULT_TARGET" --features "$FEATURES"
   popd > /dev/null
 
+  install -m 755 "target/$DEFAULT_TARGET/$TARGET_PROFILE_DIR/galaxy-intro" "$BUNDLE_DIR/$WARP_APP_NAME.app/Contents/MacOS/galaxy-intro"
   echo "Adding rpath to support mac frameworks (e.g. Sentry)"
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$BUNDLE_DIR/$WARP_APP_NAME.app/Contents/MacOS/$WARP_BIN"
 
@@ -428,7 +436,7 @@ if [[ "$ARTIFACT" == "app" ]]; then
           echo "Building $ADDITIONAL_TARGET to include in universal binary"
 
           pushd app > /dev/null
-          cargo build --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$ADDITIONAL_TARGET" --features "$FEATURES"
+          cargo build -p galaxy -p galaxy-intro --bin galaxy-intro --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$ADDITIONAL_TARGET" --features "$FEATURES"
           popd > /dev/null
       else
           echo "Skipping build of $ADDITIONAL_TARGET due to --skip-build flag"
@@ -439,6 +447,10 @@ if [[ "$ARTIFACT" == "app" ]]; then
       echo "Adding rpath to both binaries for universal executable"
       install_name_tool -add_rpath "@executable_path/../Frameworks" "target/$INTEL_TARGET/$TARGET_PROFILE_DIR/$WARP_BIN"
       install_name_tool -add_rpath "@executable_path/../Frameworks"  "target/$ARM_TARGET/$TARGET_PROFILE_DIR/$WARP_BIN"
+
+      lipo -create -output "$BUNDLE_DIR/$WARP_APP_NAME.app/Contents/MacOS/galaxy-intro" \
+          "target/$INTEL_TARGET/$TARGET_PROFILE_DIR/galaxy-intro" \
+          "target/$ARM_TARGET/$TARGET_PROFILE_DIR/galaxy-intro"
 
       echo "Building universal binary using lipo."
       lipo -create -output "$tmp_bundle_dir/$WARP_BIN" \
@@ -588,6 +600,8 @@ else
 fi
 
 if [[ "$ARTIFACT" == app && "$DEBUG" != true ]]; then
+  bash "$WORKSPACE_ROOT_DIR/script/macos/prepare_distribution_binary" \
+    "$BUNDLE_DIR/$WARP_APP_NAME.app/Contents/MacOS/galaxy-intro"
   # Strip the app's final (possibly universal) executable before any signing.
   bash "$WORKSPACE_ROOT_DIR/script/macos/prepare_distribution_binary" \
     "$BUNDLE_DIR/$WARP_APP_NAME.app/Contents/MacOS/$WARP_BIN"

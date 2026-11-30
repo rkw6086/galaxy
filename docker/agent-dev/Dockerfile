@@ -14,7 +14,7 @@ RUN set -eux; \
   apt-get install -y --no-install-recommends \
     pkg-config git build-essential libclang-dev curl unzip zsh fish vim locales sudo gnupg2 \
     protobuf-compiler libprotobuf-dev \
-    fontconfig zlib1g libasound2-dev \
+    fontconfig zlib1g libasound2-dev libwebkit2gtk-4.1-dev \
     libx11-6 libxcb1 libxi6 libxcursor1 libxkbcommon-x11-0 \
     libwayland-client0 libwayland-egl1 \
     mesa-vulkan-drivers libegl1 \

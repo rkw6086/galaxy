@@ -88,6 +88,7 @@ cat > "$temp_dir/galaxy-oss" <<'EOF'
 exit 0
 EOF
 chmod +x "$temp_dir/galaxy-oss"
+cp "$temp_dir/galaxy-oss" "$temp_dir/galaxy-intro"
 
 PATH="$fake_workspace/bin:$PATH" \
   WORKSPACE_ROOT_DIR="$fake_workspace" \

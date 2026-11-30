@@ -99,7 +99,7 @@ if ($DEBUG_BUILD) {
 # then exit.  We use this script to invoke `cargo check` to ensure that we are
 # using the same feature flags and profile that we would be using in production.
 if ($CHECK_ONLY) {
-    cargo check -p galaxy --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" --target $PLATFORM_TARGET
+    cargo check -p galaxy -p galaxy-intro --bin galaxy-intro --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" --target $PLATFORM_TARGET
     if (-Not $?) {
         Write-Error "Failed to verify Galaxy $GALAXY_BIN compilation with profile $CARGO_PROFILE"
         exit 1
@@ -110,7 +110,7 @@ if ($CHECK_ONLY) {
 if (-Not $SKIP_BUILD_BINARY) {
     Write-Output "Building Galaxy for channel $CHANNEL and bundle id $BUNDLE_ID"
     $env:GALAXY_APP_NAME = $APP_NAME
-    cargo build -p galaxy --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" --target $PLATFORM_TARGET
+    cargo build -p galaxy -p galaxy-intro --bin galaxy-intro --profile "$CARGO_PROFILE" --bin "$GALAXY_BIN" --features "$FEATURES" --target $PLATFORM_TARGET
     if (-Not $?) {
         Write-Error "Failed to build Galaxy $GALAXY_BIN binary with profile $CARGO_PROFILE"
         exit 1

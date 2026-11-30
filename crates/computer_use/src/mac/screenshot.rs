@@ -1,32 +1,8 @@
 use command::blocking::Command;
 use image::GenericImageView;
-use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 
 use super::util::main_display_scale_factor;
 use crate::{CapturedWindow, ScreenshotParams, Target};
-
-const SCREEN_CAPTURE_PERMISSION_ERROR: &str = "macOS Screen Recording access is unavailable for Galaxy. Enable Galaxy in System Settings > Privacy & Security > Screen Recording (or Screen & System Audio Recording), then quit and reopen Galaxy. If already enabled after an update or reinstall, toggle Galaxy off and on and reopen it.";
-
-/// Called only when the user initiates computer use, so macOS can register Galaxy and offer its
-/// native permission prompt. A rejected request must not proceed to screen capture or input.
-pub(super) fn request_access() -> Result<(), String> {
-    // Some macOS versions need a relaunch after approval. The actor checks access again before
-    // doing any work and returns the same recovery instructions if approval is not effective yet.
-    if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
-        Ok(())
-    } else {
-        Err(SCREEN_CAPTURE_PERMISSION_ERROR.to_string())
-    }
-}
-
-/// Checks without prompting before every action batch, including batches without a screenshot.
-pub(super) fn check_access() -> Result<(), String> {
-    if CGPreflightScreenCaptureAccess() {
-        Ok(())
-    } else {
-        Err(SCREEN_CAPTURE_PERMISSION_ERROR.to_string())
-    }
-}
 
 /// Captures a screenshot according to `params`, using the built-in macOS `screencapture` CLI.
 ///

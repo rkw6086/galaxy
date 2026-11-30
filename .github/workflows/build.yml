@@ -263,6 +263,15 @@ jobs:
           echo 'GALAXY_VERSION_STAGED=1' >> "$GITHUB_ENV"
       - name: Set up pinned native build tools
         run: bash script/ci/setup-linux.sh
+      - name: Verify the embedded React intro
+        working-directory: crates/galaxy_intro/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          if [[ -n "$(git status --porcelain --untracked-files=all -- dist)" ]]; then
+            echo "Rebuild the Galaxy intro and commit its updated dist directory." >&2
+            exit 1
+          fi
       - name: Build and verify Linux packages
         run: bash script/ci/build-linux.sh
       - name: Flush compiler cache and show reuse statistics

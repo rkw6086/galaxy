@@ -17,6 +17,10 @@ Ask First is a useful starting point while learning a project's command flow. Ap
 
 Galaxy Decides currently uses a model for actions requiring risk assessment. It has narrow local fast paths for safe inspection and output polling; it should not be described as a completely local rule-only permission engine.
 
+## Computer control on macOS
+
+The first time you approve computer control, Galaxy asks macOS for permission to capture the screen and send mouse and keyboard input. In **System Settings → Privacy & Security**, enable the installed Galaxy app under **Screen & System Audio Recording** (called **Screen Recording** on older versions) and **Accessibility**. Reopen Galaxy if macOS requests it, then retry the action in the conversation.
+
 ## Model and provider restrictions
 
 Profiles can select base and specialized model roles. Their orchestration-provider selection limits the destinations child agents may use. A profile with no explicit restriction can include all configured providers; an explicitly empty selection permits none.

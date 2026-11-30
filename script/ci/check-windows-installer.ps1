@@ -74,6 +74,7 @@ try {
     # ISCC is an installed, valid Windows PE. Copy it as data only: the actual
     # repository DLLs, bootstrap, icons and bitmaps are read by the real script.
     Copy-Item -LiteralPath $compiler -Destination (Join-Path $payload $definitions.MyAppExeName)
+    Copy-Item -LiteralPath $compiler -Destination (Join-Path $payload 'galaxy-intro.exe')
     [IO.File]::WriteAllText((Join-Path $resources 'installer-preflight.txt'),
         "Disposable Galaxy installer compile fixture.`n", [Text.UTF8Encoding]::new($false))
 

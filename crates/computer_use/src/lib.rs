@@ -48,12 +48,22 @@ pub fn create_actor() -> Box<dyn Actor> {
     }
 }
 
-/// Requests screen capture access when computer use is explicitly initiated. Subsequent action
-/// batches only check permission and must not reopen the system permission prompt.
+/// Requests only the permission needed for a user-initiated screenshot.
 pub fn request_screen_capture_access() -> Result<(), String> {
     #[cfg(macos)]
     if !cfg!(feature = "test-util") {
         return imp::request_screen_capture_access();
+    }
+
+    Ok(())
+}
+
+/// Requests the OS permissions needed to see the screen and send input when a computer-control
+/// session is approved. Subsequent action batches check permissions without opening a prompt.
+pub fn request_control_access() -> Result<(), String> {
+    #[cfg(macos)]
+    if !cfg!(feature = "test-util") {
+        return imp::request_control_access();
     }
 
     Ok(())

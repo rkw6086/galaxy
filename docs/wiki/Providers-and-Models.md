@@ -4,6 +4,8 @@ Galaxy connects to the providers you configure. A connection supplies authentica
 
 ## Add a connection
 
+On a fresh desktop install, Galaxy opens a full-screen setup guide. Choose **Connect a provider**, select a provider, and follow its connection form. You can add another provider immediately after saving. Choose **Skip for now** to go straight to the workspace. To replay the intro and reopen the guide, choose **Open Galaxy Setup** in the Command Palette.
+
 Open **Settings → Providers**, choose the provider type, enter its connection details, and use the connection test/model-discovery step. Review the discovered models, enable the ones you want, then save the connection. A useful connection name identifies the destination, such as `Work LiteLLM` or `Local server`.
 
 | Connection | What Galaxy needs | Execution ownership |
@@ -12,10 +14,10 @@ Open **Settings → Providers**, choose the provider type, enter its connection 
 | LiteLLM / compatible gateway | The gateway's OpenAI-compatible base URL and any required credential | Galaxy's direct-provider runtime and tools |
 | ChatGPT subscription | The in-app ChatGPT authentication flow | Galaxy's native subscription transport and tools |
 | Anthropic API | Anthropic API credentials | Galaxy's native Messages transport and tools |
+| Google Gemini | A Gemini API key | Galaxy's native Gemini runtime and tools |
+| Google Vertex AI | A Google Cloud project, location, and Application Default Credentials | Galaxy's native Vertex AI runtime and tools |
 | AWS Bedrock | Configured AWS authentication, region, and available model/profile inventory | Galaxy's native Bedrock runtime and tools |
 | ACP agent runtime | A supported external coding-agent connection | The external agent owns its session, model, login, and tool loop |
-
-The code also contains native Gemini and Vertex AI runtimes. Their presence in the runtime architecture does not imply that every build exposes a complete first-run connection wizard for them; the normal provider-choice list should be the guide to currently offered setup.
 
 ### OpenAI-compatible gateways and local servers
 

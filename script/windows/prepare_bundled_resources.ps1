@@ -90,6 +90,7 @@ if ($Channel -and $Channel -notin @('oss', 'integration')) {
 # Cross-platform components:
 $AdditionalLicenses = @(
     @{ Name = 'Alacritty (alacritty_terminal)'; License = 'Apache-2.0'; Path = 'crates\galaxy_terminal\src\model\LICENSE-ALACRITTY' },
+    @{ Name = 'React, React DOM and Scheduler'; License = 'MIT'; Path = 'crates\galaxy_intro\ui\public\THIRD_PARTY_LICENSES.txt' },
     @{ Name = 'Hack Font'; License = 'MIT'; Path = 'app\assets\bundled\fonts\hack\LICENSE.md' },
     @{ Name = 'Roboto Font'; License = 'SIL Open Font License'; Path = 'app\assets\bundled\fonts\roboto\LICENSE.txt' },
     @{ Name = 'bash-preexec'; License = 'MIT'; Path = 'app\assets\bundled\bootstrap\bash-preexec-LICENSE.md' },

@@ -91,14 +91,14 @@ try {
         $env:RUSTC_WRAPPER = $env:GALAXY_WINDOWS_RUSTC_WRAPPER
         Write-Host 'Compiler cache enabled; Cargo response-file invocations go directly to rustc.'
     }
-    & cargo build --locked --release --target $target --bin galaxy-oss --bin generate_settings_schema --features $features
+    & cargo build --locked --release --target $target --bin galaxy-oss --bin galaxy-intro --bin generate_settings_schema --features $features
     $buildExitCode = $LASTEXITCODE
     if ($buildExitCode -ne 0 -and $compilerWrapper) {
         # Retain one unwrapped recovery attempt for other wrapper failures.
         # Cargo reuses completed dependencies from the same target directory.
         Write-Host "Wrapped Windows compilation failed (exit $buildExitCode); retrying once with RUSTC_WRAPPER disabled."
         $env:RUSTC_WRAPPER = ''
-        & cargo build --locked --release --target $target --bin galaxy-oss --bin generate_settings_schema --features $features
+        & cargo build --locked --release --target $target --bin galaxy-oss --bin galaxy-intro --bin generate_settings_schema --features $features
         $buildExitCode = $LASTEXITCODE
     }
 } finally {
@@ -109,8 +109,9 @@ try {
 if ($buildExitCode -ne 0) { throw 'Windows release compilation failed.' }
 $binaryDirectory = Join-Path $env:CARGO_TARGET_DIR "$target\release"
 $binary = Join-Path $binaryDirectory 'galaxy-oss.exe'
+$intro = Join-Path $binaryDirectory 'galaxy-intro.exe'
 $generator = Join-Path $binaryDirectory 'generate_settings_schema.exe'
-if (-not (Test-Path $binary -PathType Leaf) -or -not (Test-Path $generator -PathType Leaf)) { throw 'Built executables are missing.' }
+if (-not (Test-Path $binary -PathType Leaf) -or -not (Test-Path $intro -PathType Leaf) -or -not (Test-Path $generator -PathType Leaf)) { throw 'Built executables are missing.' }
 $schema = Join-Path $env:CARGO_TARGET_DIR 'settings_schema.json'
 & $generator --channel oss $schema
 if ($LASTEXITCODE -ne 0) { throw 'Could not generate the settings schema.' }

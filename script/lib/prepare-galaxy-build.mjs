@@ -7,7 +7,7 @@ import path from 'node:path';
 import { copyWormholeHelpers, inspectWormholeHelpers, verifyWormholeHelpers } from './bundled-wormhole-helpers.mjs';
 
 const BUNDLE_ARGS = ['bundle', '--release', '--format', 'osx', '--bin', 'galaxy-oss', '--features', 'release_bundle,extern_plist'];
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -241,6 +241,10 @@ export async function prepareGalaxyBuild(workspaceRoot, observer = {}, options =
       // Resource staging must never manufacture an app after a successful
       // command that failed to produce the actual bundle.
       await validateBuiltApp(builtApp);
+      await command('cargo', ['build', '--release', '--target', host, '--package', 'galaxy-intro'], 2);
+      const intro = path.join(targetDir, host, 'release', 'galaxy-intro');
+      await fs.access(intro, fs.constants.X_OK);
+      await fs.copyFile(intro, path.join(builtApp, 'Contents', 'MacOS', 'galaxy-intro'));
       await copyWormholeHelpers(helpers, bundledHelpers(builtApp));
       const digest = await tree(builtApp);
       if ((await command('git', ['status', '--porcelain', '--untracked-files=all'], 2)).trim() ||
