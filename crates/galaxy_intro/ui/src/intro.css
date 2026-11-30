@@ -50,7 +50,9 @@ h1 {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+  pointer-events: none;
 }
+.controls button { pointer-events: auto; }
 button {
   display: inline-flex;
   align-items: center;

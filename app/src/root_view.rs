@@ -1,4 +1,6 @@
 #[cfg(not(target_family = "wasm"))]
+mod onboarding_music;
+#[cfg(not(target_family = "wasm"))]
 mod provider_onboarding;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod provider_setup;

@@ -1,10 +1,12 @@
 use std::io;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use command::r#async::Command;
 use futures::future::{select, Either};
-use futures::io::AsyncReadExt;
+use futures::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use futures::StreamExt as _;
 use galaxy_core::channel::ChannelState;
 use galaxy_core::user_preferences::GetUserPreferences as _;
 use galaxyui::platform::FullscreenState;
@@ -12,6 +14,7 @@ use galaxyui::r#async::{SpawnedFutureHandle, Timer};
 use galaxyui::{AppContext, SingletonEntity, ViewContext, ViewHandle};
 use settings::Setting as _;
 
+use super::onboarding_music::OnboardingMusic;
 use super::provider_onboarding::{ProviderOnboardingEvent, ProviderOnboardingView};
 use super::{quake_mode_window_id, AuthOnboardingState, RootView};
 use crate::settings::ai::{AISettings, BedrockAuthMethod};
@@ -21,13 +24,14 @@ const SETUP_KEY: &str = "GalaxyProviderOnboarding";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entry {
     FirstLaunch,
-    ResumeGuide,
+    ResumeGuide { music_enabled: bool },
     Replay,
 }
 
 pub(super) struct Presentation {
     pub(super) view: ViewHandle<ProviderOnboardingView>,
     intro: Option<SpawnedFutureHandle>,
+    music: Arc<OnboardingMusic>,
     entered_fullscreen: bool,
     on_startup: bool,
 }
@@ -68,7 +72,9 @@ pub(crate) fn show_on_startup(ctx: &mut AppContext) -> bool {
         return false;
     }
     let entry = match ctx.private_user_preferences().read_value(SETUP_KEY) {
-        Ok(Some(value)) if value == "guide" => Entry::ResumeGuide,
+        Ok(Some(value)) if value == "guide" || value == "guide-muted" => Entry::ResumeGuide {
+            music_enabled: value == "guide",
+        },
         Ok(Some(value)) if value == "started" => Entry::FirstLaunch,
         // The previous wizard treated skipping a provider as completing the whole tour.
         Ok(Some(value)) if value == "complete" && !has_connection(ctx) => Entry::FirstLaunch,
@@ -123,23 +129,28 @@ impl RootView {
         }
         let view = ctx.add_typed_action_view(ProviderOnboardingView::new);
         ctx.subscribe_to_view(&view, |me, sender, event, ctx| {
-            if !me
+            let Some(setup) = me
                 .provider_setup
                 .as_ref()
-                .is_some_and(|setup| setup.view == sender)
-            {
+                .filter(|setup| setup.view == sender)
+            else {
                 return;
-            }
+            };
             match event {
                 ProviderOnboardingEvent::Completed => me.finish_provider_setup(ctx),
                 ProviderOnboardingEvent::ContinueWithoutIntro => me.start_provider_guide(ctx),
+                ProviderOnboardingEvent::ToggleMusic => {
+                    setup.music.set_enabled(!setup.music.is_enabled());
+                    me.sync_guide_music(ctx);
+                }
             }
         });
         ctx.focus(&view);
         let view_id = view.id();
-        let intro = (entry != Entry::ResumeGuide).then(|| {
+        let music = Arc::new(OnboardingMusic::new());
+        let intro = (!matches!(entry, Entry::ResumeGuide { .. })).then(|| {
             view.update(ctx, |view, ctx| view.show_intro_pending(ctx));
-            ctx.spawn(play_galaxy_intro(), move |me, result, ctx| {
+            ctx.spawn(play_galaxy_intro(music.clone()), move |me, result, ctx| {
                 let Some(setup) = me
                     .provider_setup
                     .as_mut()
@@ -165,6 +176,7 @@ impl RootView {
         self.provider_setup = Some(Presentation {
             view,
             intro,
+            music,
             entered_fullscreen: false,
             on_startup: entry != Entry::Replay,
         });
@@ -172,8 +184,11 @@ impl RootView {
             remember("started", ctx);
         }
         ctx.notify();
-        if entry == Entry::ResumeGuide {
-            self.enter_setup_fullscreen(ctx);
+        if let Entry::ResumeGuide { music_enabled } = entry {
+            if let Some(setup) = &self.provider_setup {
+                setup.music.set_enabled(music_enabled);
+            }
+            self.start_provider_guide(ctx);
         }
     }
 
@@ -184,11 +199,23 @@ impl RootView {
         if let Some(task) = setup.intro.take() {
             task.abort();
         }
-        if setup.on_startup {
-            remember("guide", ctx);
-        }
+        setup.music.enable_if_unset();
         setup.view.update(ctx, |view, ctx| view.start_guide(ctx));
+        self.sync_guide_music(ctx);
         self.enter_setup_fullscreen(ctx);
+    }
+
+    fn sync_guide_music(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(setup) = &self.provider_setup else {
+            return;
+        };
+        let enabled = setup.music.is_enabled();
+        setup
+            .view
+            .update(ctx, |view, ctx| view.set_music_enabled(enabled, ctx));
+        if setup.on_startup {
+            remember(if enabled { "guide" } else { "guide-muted" }, ctx);
+        }
     }
 
     fn enter_setup_fullscreen(&mut self, ctx: &mut ViewContext<Self>) {
@@ -210,6 +237,7 @@ impl RootView {
         let Some(setup) = self.provider_setup.take() else {
             return;
         };
+        setup.music.finish();
         remember("guide-complete", ctx);
         if setup.entered_fullscreen
             && ctx
@@ -232,7 +260,7 @@ enum IntroExit {
     Closed,
 }
 
-async fn play_galaxy_intro() -> io::Result<IntroExit> {
+async fn play_galaxy_intro(music: Arc<OnboardingMusic>) -> io::Result<IntroExit> {
     let path = std::env::current_exe()?
         .with_file_name(format!("galaxy-intro{}", std::env::consts::EXE_SUFFIX));
     let mut child = Command::new(path)
@@ -269,9 +297,37 @@ async fn play_galaxy_intro() -> io::Result<IntroExit> {
             "unexpected intro readiness message",
         ));
     }
+    // The main process owns one player across the cinematic and the native lessons.
+    // The helper only reports the user's sound choice and closes its pipe on exit.
+    let read_music = Box::pin(async {
+        let mut lines = BufReader::new(ready_pipe).lines();
+        while let Some(line) = lines.next().await {
+            match line?.as_str() {
+                "MUSIC ON" => music.set_enabled(true),
+                "MUSIC OFF" => music.set_enabled(false),
+                _ => {}
+            }
+        }
+        Ok::<_, io::Error>(())
+    });
     // Once the welcome screen is visible it belongs to the user, including time spent
     // reading the title or using assistive technology before choosing Next.
-    let status = child.status().await?;
+    let status = match select(read_music, Box::pin(child.status())).await {
+        Either::Left((read, exit)) => {
+            read?;
+            exit.await?
+        }
+        Either::Right((status, read)) => {
+            // Drain the final mute choice, even if a webview subprocess inherited stdout
+            // and keeps it open after the intro itself exits.
+            if let Either::Left((result, _)) =
+                select(read, Timer::after(Duration::from_millis(200))).await
+            {
+                result?;
+            }
+            status?
+        }
+    };
     match status.code() {
         Some(0) => Ok(IntroExit::Next),
         Some(2) => Ok(IntroExit::Closed),

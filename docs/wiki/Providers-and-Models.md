@@ -6,6 +6,8 @@ Galaxy connects to the providers you configure. A connection supplies authentica
 
 On a fresh desktop install, choose **Next** on the Galaxy title screen to open the guide. Choose **Connect a provider**, select a provider, and follow its connection form. You can add another provider immediately after saving. **Skip provider setup** takes you to the terminal lesson. Use **Next** and **Back** to explore split panes, profiles, permissions, and your first chat, then choose **Open workspace**. To replay the intro and guide, choose **Open Galaxy Setup** in the Command Palette.
 
+The soundtrack continues through the lessons and fades out when you open the workspace. Choose **Mute music** or **Play music** in the guide to change it.
+
 Open **Settings → Providers**, choose the provider type, enter its connection details, and use the connection test/model-discovery step. Review the discovered models, enable the ones you want, then save the connection. A useful connection name identifies the destination, such as `Work LiteLLM` or `Local server`.
 
 | Connection | What Galaxy needs | Execution ownership |

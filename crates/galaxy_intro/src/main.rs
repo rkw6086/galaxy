@@ -1,10 +1,24 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{Manager, RunEvent, WebviewWindow};
 
 const CLOSED_BY_USER: i32 = 2;
+
+enum ParentPipe {
+    Standalone,
+    AwaitingReady,
+    Ready,
+}
+
+fn write_parent_line(line: &[u8]) -> Result<(), String> {
+    let mut output = io::stdout().lock();
+    output
+        .write_all(line)
+        .and_then(|()| output.flush())
+        .map_err(|e| e.to_string())
+}
 
 fn present_window(window: &WebviewWindow) -> tauri::Result<()> {
     // Prefer the display the user is working on. Some compositors choose the
@@ -27,19 +41,35 @@ fn present_window(window: &WebviewWindow) -> tauri::Result<()> {
 #[tauri::command]
 fn intro_ready(
     window: WebviewWindow,
-    awaiting_ready: tauri::State<'_, AtomicBool>,
+    pipe: tauri::State<'_, Mutex<ParentPipe>>,
 ) -> Result<(), String> {
     if window.label() != "intro" {
         return Err("Unknown intro window".into());
     }
-    if awaiting_ready.swap(false, Ordering::Relaxed) {
-        let mut output = io::stdout().lock();
-        output
-            .write_all(b"READY\n")
-            .and_then(|()| output.flush())
-            .map_err(|e| e.to_string())?;
+    let mut pipe = pipe.lock().map_err(|e| e.to_string())?;
+    if matches!(*pipe, ParentPipe::AwaitingReady) {
+        write_parent_line(b"READY\n")?;
+        *pipe = ParentPipe::Ready;
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_intro_music(
+    window: WebviewWindow,
+    pipe: tauri::State<'_, Mutex<ParentPipe>>,
+    enabled: bool,
+) -> Result<(), String> {
+    if window.label() != "intro"
+        || !matches!(*pipe.lock().map_err(|e| e.to_string())?, ParentPipe::Ready)
+    {
+        return Err("Galaxy is unavailable to play tutorial music".into());
+    }
+    write_parent_line(if enabled {
+        b"MUSIC ON\n"
+    } else {
+        b"MUSIC OFF\n"
+    })
 }
 
 #[tauri::command]
@@ -52,8 +82,16 @@ fn main() -> tauri::Result<()> {
         .skip(1)
         .any(|arg| arg == "--galaxy-parent-pipe");
     let app = tauri::Builder::default()
-        .manage(AtomicBool::new(parent_pipe))
-        .invoke_handler(tauri::generate_handler![intro_ready, finish_intro])
+        .manage(Mutex::new(if parent_pipe {
+            ParentPipe::AwaitingReady
+        } else {
+            ParentPipe::Standalone
+        }))
+        .invoke_handler(tauri::generate_handler![
+            intro_ready,
+            set_intro_music,
+            finish_intro
+        ])
         .setup(move |app| {
             let window = app
                 .get_webview_window("intro")

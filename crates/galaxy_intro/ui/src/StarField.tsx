@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 
-const TAU = Math.PI * 2;
-const FLIGHT_SECONDS = 8;
+const DESCENT_START_SECONDS = 3.5;
+const CORE_REVEAL_SECONDS = 14;
+const ARRIVAL_SECONDS = 16.25;
 const palette = ["#bed8ff", "#9cb0ff", "#e0ccff", "#ffebd6", "#ffffff"];
 export type Scene = "starting" | "flying" | "landed";
 
@@ -94,11 +95,14 @@ function drawScene(ctx: CanvasRenderingContext2D, width: number, height: number,
     ctx.fillRect(star.x * width, star.y * height, star.size, star.size);
   }
 
-  const arrival = smooth(6.0, 7.65, time);
-  const flight = Math.max(0, Math.min(1, (time - 3.3) / 4.2));
-  if (disc && time < 7.65) {
+  const arrival = smooth(CORE_REVEAL_SECONDS, ARRIVAL_SECONDS, time);
+  if (disc && time < ARRIVAL_SECONDS) {
+    const flight = Math.max(0, (time - DESCENT_START_SECONDS) / (ARRIVAL_SECONDS - DESCENT_START_SECONDS));
+    // Ease into the approach, then cover equal ratios of distance so the
+    // camera keeps moving visibly from the outer arms all the way to the core.
+    const travel = flight * flight * (2 - flight);
     const size = Math.min(width * 1.18, height * 1.65);
-    const zoom = 1 + 1.1 * flight ** 2 + 14 * flight ** 4;
+    const zoom = 16 ** travel;
     ctx.save();
     ctx.translate(width / 2, height / 2);
     ctx.rotate(-0.27 + 0.10 * flight);
@@ -109,7 +113,7 @@ function drawScene(ctx: CanvasRenderingContext2D, width: number, height: number,
     ctx.restore();
 
     // The nearer stars accelerate past the camera with individual depth.
-    const distance = 1.5 * flight ** 2;
+    const distance = 1.5 * travel;
     const scale = Math.max(width, height) * 0.69;
     ctx.lineCap = "round";
     for (const star of nearStars) {
@@ -121,7 +125,7 @@ function drawScene(ctx: CanvasRenderingContext2D, width: number, height: number,
       ctx.globalAlpha = smooth(0.55, 2.6, time) * (1 - arrival) * Math.min(0.86, 0.55 / depth);
       ctx.strokeStyle = star.color;
       ctx.lineWidth = Math.min(3.5, star.size / depth);
-      const tailDepth = depth + 0.095 * flight ** 2;
+      const tailDepth = depth + 0.095 * travel;
       ctx.beginPath();
       ctx.moveTo(width / 2 + star.x * scale / tailDepth, height / 2 + star.y * scale / tailDepth);
       ctx.lineTo(x + 0.35, y + 0.35);
@@ -142,7 +146,7 @@ export function StarField({ scene, onArrival }: { scene: Scene; onArrival: () =>
       return;
     }
     const disc = scene === "flying" ? galaxyDisc() : null;
-    let elapsed = scene === "landed" ? FLIGHT_SECONDS : 0;
+    let elapsed = scene === "landed" ? ARRIVAL_SECONDS : 0;
     let frame = 0;
     let previous: number | null = null;
     let lastDraw = -Infinity;
@@ -162,7 +166,7 @@ export function StarField({ scene, onArrival }: { scene: Scene; onArrival: () =>
     const tick = (now: number) => {
       if (previous !== null) elapsed += Math.min((now - previous) / 1000, 0.15);
       previous = now;
-      if (elapsed >= FLIGHT_SECONDS) {
+      if (elapsed >= ARRIVAL_SECONDS) {
         onArrival();
         return;
       }

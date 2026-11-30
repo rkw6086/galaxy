@@ -36,10 +36,11 @@ Galaxy is a Rust workspace. Platform setup and the common development tools are 
 ./script/bootstrap
 ```
 
-Then build or run the client with:
+Build and launch the desktop client with its onboarding intro and soundtrack.
 
 ```bash
-cargo run
+cargo build -p galaxy-intro
+cargo run --bin galaxy-oss --features gui
 ```
 
 Before submitting changes, run the repository checks:

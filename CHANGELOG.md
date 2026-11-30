@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Fly into a full-screen spiral galaxy and choose **Next** at the title screen. The setup guide walks through providers, terminal commands, split panes, profiles, and a first chat. Provider setup is optional. Replay the welcome and guide with **Open Galaxy Setup** in the Command Palette.
+- Fly into a full-screen spiral galaxy accompanied by “Forward Motion.” Choose **Next** at the title screen to learn about providers, terminal commands, split panes, profiles, and your first chat. Provider setup is optional. You can mute the music at any time in the guide, and it fades out when you open the workspace. Replay the welcome and guide with **Open Galaxy Setup** in the Command Palette.
 - Check both Screen Recording and Accessibility when starting computer control on macOS. Failed clicks, keystrokes, and screenshots now show the reason in the chat.
 - Reuse bounded compiler caches, Cargo downloads, and pinned packaging tools across native GitHub builds, while rebuilding and verifying each release's application metadata and signed packages.
 - Prevent oversized model output limits from consuming the context window and blocking new chats. Keep context accounting, compaction, and the actual reply budget aligned.
