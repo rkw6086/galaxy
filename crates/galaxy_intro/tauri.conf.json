@@ -10,7 +10,7 @@
       {
         "label": "intro",
         "title": "Welcome to Galaxy",
-        "fullscreen": true,
+        "visible": false,
         "decorations": false,
         "backgroundColor": "#000000",
         "dragDropEnabled": false

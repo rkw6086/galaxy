@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Welcome new desktop users with a skippable spiral galaxy intro and a full-screen guide to connecting their model providers. Reopen it from the Command Palette with **Open Galaxy Setup**.
+- Fly into a full-screen spiral galaxy and choose **Next** at the title screen. The setup guide walks through providers, terminal commands, split panes, profiles, and a first chat. Provider setup is optional. Replay the welcome and guide with **Open Galaxy Setup** in the Command Palette.
 - Check both Screen Recording and Accessibility when starting computer control on macOS. Failed clicks, keystrokes, and screenshots now show the reason in the chat.
 - Reuse bounded compiler caches, Cargo downloads, and pinned packaging tools across native GitHub builds, while rebuilding and verifying each release's application metadata and signed packages.
 - Prevent oversized model output limits from consuming the context window and blocking new chats. Keep context accounting, compaction, and the actual reply budget aligned.

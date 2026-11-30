@@ -1,8 +1,10 @@
 use std::io;
+use std::process::Stdio;
 use std::time::Duration;
 
 use command::r#async::Command;
 use futures::future::{select, Either};
+use futures::io::AsyncReadExt;
 use galaxy_core::channel::ChannelState;
 use galaxy_core::user_preferences::GetUserPreferences as _;
 use galaxyui::platform::FullscreenState;
@@ -19,7 +21,7 @@ const SETUP_KEY: &str = "GalaxyProviderOnboarding";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entry {
     FirstLaunch,
-    Resume,
+    ResumeGuide,
     Replay,
 }
 
@@ -66,10 +68,13 @@ pub(crate) fn show_on_startup(ctx: &mut AppContext) -> bool {
         return false;
     }
     let entry = match ctx.private_user_preferences().read_value(SETUP_KEY) {
-        Ok(Some(value)) if value == "started" => Entry::Resume,
+        Ok(Some(value)) if value == "guide" => Entry::ResumeGuide,
+        Ok(Some(value)) if value == "started" => Entry::FirstLaunch,
+        // The previous wizard treated skipping a provider as completing the whole tour.
+        Ok(Some(value)) if value == "complete" && !has_connection(ctx) => Entry::FirstLaunch,
         Ok(Some(_)) => return false,
         Ok(None) if has_connection(ctx) => {
-            remember("complete", ctx);
+            remember("guide-complete", ctx);
             return false;
         }
         Ok(None) => Entry::FirstLaunch,
@@ -117,34 +122,44 @@ impl RootView {
             return;
         }
         let view = ctx.add_typed_action_view(ProviderOnboardingView::new);
-        ctx.subscribe_to_view(
-            &view,
-            |me, sender, ProviderOnboardingEvent::Completed, ctx| {
-                if me
-                    .provider_setup
-                    .as_ref()
-                    .is_some_and(|setup| setup.view == sender)
-                {
-                    me.finish_provider_setup(ctx);
-                }
-            },
-        );
+        ctx.subscribe_to_view(&view, |me, sender, event, ctx| {
+            if !me
+                .provider_setup
+                .as_ref()
+                .is_some_and(|setup| setup.view == sender)
+            {
+                return;
+            }
+            match event {
+                ProviderOnboardingEvent::Completed => me.finish_provider_setup(ctx),
+                ProviderOnboardingEvent::ContinueWithoutIntro => me.start_provider_guide(ctx),
+            }
+        });
         ctx.focus(&view);
         let view_id = view.id();
-        let intro = (entry != Entry::Resume).then(|| {
+        let intro = (entry != Entry::ResumeGuide).then(|| {
+            view.update(ctx, |view, ctx| view.show_intro_pending(ctx));
             ctx.spawn(play_galaxy_intro(), move |me, result, ctx| {
                 let Some(setup) = me
                     .provider_setup
                     .as_mut()
-                    .filter(|setup| setup.view.id() == view_id)
+                    .filter(|setup| setup.view.id() == view_id && setup.intro.is_some())
                 else {
                     return;
                 };
-                if let Err(error) = result {
-                    log::warn!("Galaxy intro unavailable, continuing to provider setup: {error}");
-                }
                 setup.intro = None;
-                me.enter_setup_fullscreen(ctx);
+                match result {
+                    Ok(IntroExit::Next) => me.start_provider_guide(ctx),
+                    other => {
+                        if let Err(error) = other {
+                            log::warn!("Galaxy intro unavailable: {error}");
+                        }
+                        setup
+                            .view
+                            .update(ctx, |view, ctx| view.show_intro_fallback(ctx));
+                        me.enter_setup_fullscreen(ctx);
+                    }
+                }
             })
         });
         self.provider_setup = Some(Presentation {
@@ -157,17 +172,33 @@ impl RootView {
             remember("started", ctx);
         }
         ctx.notify();
-        if entry == Entry::Resume {
+        if entry == Entry::ResumeGuide {
             self.enter_setup_fullscreen(ctx);
         }
     }
 
+    fn start_provider_guide(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(setup) = &mut self.provider_setup else {
+            return;
+        };
+        if let Some(task) = setup.intro.take() {
+            task.abort();
+        }
+        if setup.on_startup {
+            remember("guide", ctx);
+        }
+        setup.view.update(ctx, |view, ctx| view.start_guide(ctx));
+        self.enter_setup_fullscreen(ctx);
+    }
+
     fn enter_setup_fullscreen(&mut self, ctx: &mut ViewContext<Self>) {
         if let Some(setup) = &mut self.provider_setup {
-            if ctx
-                .windows()
-                .platform_window(self.window_id)
-                .is_some_and(|window| window.fullscreen_state() != FullscreenState::Fullscreen)
+            ctx.windows().show_window_and_focus_app(self.window_id);
+            if !setup.entered_fullscreen
+                && ctx
+                    .windows()
+                    .platform_window(self.window_id)
+                    .is_some_and(|window| window.fullscreen_state() != FullscreenState::Fullscreen)
             {
                 setup.entered_fullscreen = true;
                 ctx.toggle_fullscreen();
@@ -179,7 +210,7 @@ impl RootView {
         let Some(setup) = self.provider_setup.take() else {
             return;
         };
-        remember("complete", ctx);
+        remember("guide-complete", ctx);
         if setup.entered_fullscreen
             && ctx
                 .windows()
@@ -196,25 +227,54 @@ impl RootView {
     }
 }
 
-async fn play_galaxy_intro() -> io::Result<()> {
+enum IntroExit {
+    Next,
+    Closed,
+}
+
+async fn play_galaxy_intro() -> io::Result<IntroExit> {
     let path = std::env::current_exe()?
         .with_file_name(format!("galaxy-intro{}", std::env::consts::EXE_SUFFIX));
-    let mut child = Command::new(path).kill_on_drop(true).spawn()?;
-    // Bound startup as well as playback in case the system webview fails to initialize.
+    let mut child = Command::new(path)
+        .arg("--galaxy-parent-pipe")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    // The helper exits on EOF if Galaxy is terminated while its title screen is open.
+    // Keep this handle separate because status() closes the child's stdin.
+    let _parent_lifetime = child.stdin.take();
+    let mut ready_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("missing intro readiness pipe"))?;
+    let mut message = [0; 6];
     match select(
-        Box::pin(child.status()),
+        Box::pin(ready_pipe.read_exact(&mut message)),
         Timer::after(Duration::from_secs(25)),
     )
     .await
     {
-        Either::Left((status, _)) => {
-            let status = status?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(io::Error::other(format!("intro exited with {status}")))
-            }
+        Either::Left((read, _)) => read?,
+        Either::Right(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the welcome window did not become ready",
+            ))
         }
-        Either::Right(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "intro timed out")),
+    }
+    if &message != b"READY\n" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected intro readiness message",
+        ));
+    }
+    // Once the welcome screen is visible it belongs to the user, including time spent
+    // reading the title or using assistive technology before choosing Next.
+    let status = child.status().await?;
+    match status.code() {
+        Some(0) => Ok(IntroExit::Next),
+        Some(2) => Ok(IntroExit::Closed),
+        _ => Err(io::Error::other(format!("intro exited with {status}"))),
     }
 }
