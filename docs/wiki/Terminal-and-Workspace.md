@@ -18,6 +18,12 @@ Tab names and groups help organize work; they do not change a command's working 
 
 The built-in file/editor views provide local project access. Opening a file or viewing a diff is different from approving an agent's proposed edit. The active profile still governs agent mutations and tool execution.
 
+## Wormhole over SSH
+
+On a supported Linux host, the first installation follows your **Settings → Wormhole → Install Wormhole helper** preference. Once the remote account has a Wormhole installation, Galaxy installs its matching helper automatically when you connect.
+
+Each bundled helper has its own directory under `versions/<helper-sha256>` on the host. Galaxy builds that ship the same helper can reuse it. Builds that need different helpers can connect at the same time, each using its own daemon and socket.
+
 ## Terminal blocks and agent context
 
 Shell input and output appear as terminal blocks, with block actions for selecting or copying relevant content. Attach the specific context needed for an agent task rather than assuming the model can see every historical command or every file in a project.

@@ -268,13 +268,6 @@ fn binary_check_runs_version() {
 }
 
 #[test]
-fn removal_command_removes_binary_but_leaves_global_resources() {
-    let command = remote_server_removal_command();
-    assert_eq!(command, format!("rm -f {}", remote_server_binary()));
-    assert!(!command.contains(BUNDLED_RESOURCES_DIR_NAME));
-}
-
-#[test]
 fn install_script_substitutes_bundled_resources_dir_name() {
     let script = install_script(None);
     assert!(!script.contains("{bundled_resources_dir_name}"));
@@ -387,18 +380,6 @@ fn install_script_installs_binary_and_global_resources() {
     assert!(!std::path::Path::new(&resources)
         .join("bundled/skills/test-skill/oz-decoy.sh")
         .exists());
-
-    // Removal deletes the binary but leaves the global resources for the
-    // next install to overwrite.
-    let removal_output = Command::new("bash")
-        .arg("-c")
-        .arg(remote_server_removal_command())
-        .env("HOME", &fake_home)
-        .output()
-        .expect("failed to run removal command");
-    assert!(removal_output.status.success());
-    assert!(!std::path::Path::new(&binary).exists());
-    assert!(fs::metadata(&resources).unwrap().is_dir());
 
     fs::remove_dir_all(test_root).unwrap();
 }

@@ -13,11 +13,12 @@ use anyhow::Result;
 use remote_server::auth::RemoteServerAuthContext;
 use remote_server::client::RemoteServerClient;
 use remote_server::manager::RemoteServerExitStatus;
-use remote_server::setup::{
-    parse_uname_output, remote_server_daemon_dir, PreinstallCheckResult, RemotePlatform,
-};
+use remote_server::setup::{parse_uname_output, PreinstallCheckResult, RemotePlatform};
 use remote_server::ssh::ssh_args;
-use remote_server::transport::{Connection, ControlPath, Error, InstallOutcome, RemoteTransport};
+use remote_server::transport::{
+    Connection, ControlPath, Error, InstallOutcome, RemoteTransport, ServerVersionCheck,
+};
+use tokio::sync::OnceCell;
 use warpui::r#async::executor;
 
 #[path = "ssh_transport/installation.rs"]
@@ -33,6 +34,7 @@ pub(crate) mod installation;
 pub struct SshTransport {
     socket_path: PathBuf,
     auth_context: Arc<RemoteServerAuthContext>,
+    bundled_helper: Arc<OnceCell<Option<installation::BundledHelper>>>,
     /// Whether Warp owns the ControlMaster behind `socket_path`. `false`
     /// when the SSH wrapper attached to a master the user already had
     /// running, in which case Warp must not run `ssh -O exit` against it
@@ -58,37 +60,50 @@ impl SshTransport {
         Self {
             socket_path,
             auth_context,
+            bundled_helper: Arc::new(OnceCell::new()),
             warp_owns_control_master,
         }
     }
 
-    pub fn socket_path(&self) -> &PathBuf {
-        &self.socket_path
+    /// Refresh identity at connection time while retaining the selected host helper.
+    pub fn with_auth_context(mut self, auth_context: Arc<RemoteServerAuthContext>) -> Self {
+        self.auth_context = auth_context;
+        self
     }
 
-    pub fn warp_owns_control_master(&self) -> bool {
-        self.warp_owns_control_master
+    async fn bundled_helper(&self) -> Result<Option<&installation::BundledHelper>, Error> {
+        if !remote_server::setup::uses_static_linux_helper() {
+            return Ok(None);
+        }
+        self.bundled_helper
+            .get_or_try_init(|| async {
+                let platform = detect_remote_platform(&self.socket_path).await?;
+                match platform.os {
+                    remote_server::setup::RemoteOs::Linux => {
+                        installation::BundledHelper::for_platform(&platform)
+                            .await
+                            .map(Some)
+                    }
+                    // Some users deploy a native Darwin helper themselves.
+                    remote_server::setup::RemoteOs::MacOs => Ok(None),
+                }
+            })
+            .await
+            .map(Option::as_ref)
     }
 
-    pub fn remote_daemon_socket_path(&self) -> String {
-        format!(
-            "{}/{}",
-            remote_server_daemon_dir(&self.auth_context.remote_server_identity_key()),
-            remote_server::setup::daemon_socket_name(),
-        )
-    }
-
-    pub fn remote_daemon_pid_path(&self) -> String {
-        format!(
-            "{}/{}",
-            remote_server_daemon_dir(&self.auth_context.remote_server_identity_key()),
-            remote_server::setup::daemon_pid_name(),
-        )
-    }
-
-    fn remote_proxy_command(&self) -> String {
-        let binary = remote_server::setup::remote_server_binary();
+    fn remote_proxy_command(&self, helper: Option<&installation::BundledHelper>) -> String {
         let identity_key = self.auth_context.remote_server_identity_key();
+        let (binary, identity_key) = match helper {
+            Some(helper) => (
+                helper.binary_path(),
+                super::auth_context::bundled_helper_daemon_identity(
+                    &identity_key,
+                    helper.version(),
+                ),
+            ),
+            None => (remote_server::setup::remote_server_binary(), identity_key),
+        };
         let quoted_identity_key = shell_words::quote(&identity_key);
         format!("{binary} remote-server-proxy --identity-key {quoted_identity_key}")
     }
@@ -150,31 +165,21 @@ impl RemoteTransport for SshTransport {
     }
 
     fn check_binary(&self) -> Pin<Box<dyn Future<Output = Result<bool, Error>> + Send>> {
-        let socket_path = self.socket_path.clone();
+        let transport = self.clone();
         Box::pin(async move {
-            let binary = remote_server::setup::remote_server_binary();
-            let expected_helper_version = if remote_server::setup::uses_static_linux_helper() {
-                let platform = detect_remote_platform(&socket_path).await?;
-                installation::local_helper_version(&platform).await
-            } else {
-                None
-            };
-            let cmd = match expected_helper_version {
-                Some(version) => format!(
-                    "{binary} --version >/dev/null && test \"$(cat {binary}.wormhole-version 2>/dev/null)\" = \"{version}\""
-                ),
-                None => remote_server::setup::binary_check_command(),
-            };
+            if let Some(helper) = transport.bundled_helper().await? {
+                return helper.is_installed(&transport.socket_path, false).await;
+            }
+            let cmd = remote_server::setup::binary_check_command();
             log::info!("Running binary check: {cmd}");
             let output = remote_server::ssh::run_ssh_command(
-                &socket_path,
+                &transport.socket_path,
                 &cmd,
                 remote_server::setup::CHECK_TIMEOUT,
             )
             .await?;
             // `<binary> --version` exits 0 when present, executable, and
-            // functional. Static helpers additionally compare their bundled
-            // build marker, where exit 1 means the remote copy is stale.
+            // functional.
             // Exit 127 means the binary was not found, and 126 means it exists
             // but is not executable. Any other non-zero exit (e.g. SSH exit
             // 255 for a dead connection, or signal termination) is treated as
@@ -232,18 +237,42 @@ impl RemoteTransport for SshTransport {
     }
 
     fn install_binary(&self) -> Pin<Box<dyn Future<Output = InstallOutcome> + Send>> {
-        let socket_path = self.socket_path.clone();
-        Box::pin(async move { installation::install_binary(&socket_path).await })
+        let transport = self.clone();
+        Box::pin(async move {
+            match transport.bundled_helper().await {
+                Ok(helper) => installation::install_binary(&transport.socket_path, helper).await,
+                Err(error) => InstallOutcome {
+                    source: None,
+                    result: Err(error),
+                },
+            }
+        })
     }
 
     fn connect(
         &self,
         executor: Arc<executor::Background>,
     ) -> Pin<Box<dyn Future<Output = Result<Connection>> + Send>> {
-        let socket_path = self.socket_path.clone();
-        let warp_owns_control_master = self.warp_owns_control_master;
-        let remote_proxy_command = self.remote_proxy_command();
+        let transport = self.clone();
         Box::pin(async move {
+            let socket_path = transport.socket_path.clone();
+            let warp_owns_control_master = transport.warp_owns_control_master;
+            let helper = transport.bundled_helper().await?;
+            let version_check = if let Some(helper) = helper {
+                if !helper.is_installed(&socket_path, true).await? {
+                    log::info!("Restoring Wormhole helper at {}", helper.binary_path());
+                    helper.install(&socket_path).await?;
+                    anyhow::ensure!(
+                        helper.is_installed(&socket_path, true).await?,
+                        "Wormhole helper still differs from {} after installation",
+                        helper.version()
+                    );
+                }
+                ServerVersionCheck::BundledDigest
+            } else {
+                ServerVersionCheck::ReleaseTag
+            };
+            let remote_proxy_command = transport.remote_proxy_command(helper);
             let mut args = ssh_args(&socket_path);
             args.push(remote_proxy_command);
 
@@ -276,6 +305,7 @@ impl RemoteTransport for SshTransport {
             let (client, event_rx, failure_rx, host_response_rx, stderr_tail) =
                 RemoteServerClient::from_child_streams(stdin, stdout, stderr, &executor);
             Ok(Connection {
+                version_check,
                 client,
                 event_rx,
                 failure_rx,
@@ -292,28 +322,6 @@ impl RemoteTransport for SshTransport {
                 },
                 stderr_tail,
             })
-        })
-    }
-
-    fn remove_remote_server_binary(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>> {
-        let socket_path = self.socket_path.clone();
-        Box::pin(async move {
-            let cmd = remote_server::setup::remote_server_removal_command();
-            log::info!("Removing stale remote server binary: {cmd}");
-            let output = remote_server::ssh::run_ssh_command(
-                &socket_path,
-                &cmd,
-                remote_server::setup::CHECK_TIMEOUT,
-            )
-            .await?;
-            if output.status.success() {
-                Ok(())
-            } else {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                Err(anyhow::anyhow!("Failed to remove binary: {stderr}"))
-            }
         })
     }
 

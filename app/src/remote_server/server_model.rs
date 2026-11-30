@@ -102,15 +102,17 @@ use crate::terminal::model::session::command_executor::{
 };
 use crate::util::git;
 
-/// Resolves the global bundled resources directory populated by the install
-/// script (see [`remote_server::setup::remote_server_bundled_resources_dir`]),
-/// expanding the shell-form `~/` prefix against this process's home directory.
-///
-/// This deliberately does not use `galaxy_core::paths::bundled_resources_dir`,
-/// whose macOS behavior resolves resources inside an app bundle. The global
-/// location is version-independent: the last install wins, and slight skew
-/// against this daemon's version is accepted.
+/// Bundled Linux helpers carry their own resources beside the executable.
+/// Legacy and hosted installs use the channel's shared resource directory.
 fn daemon_bundled_resources_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if remote_server::setup::uses_static_linux_helper() {
+        if let Some(resources) =
+            galaxy_core::paths::bundled_resources_dir().filter(|dir| dir.is_dir())
+        {
+            return Some(resources);
+        }
+    }
     let dir = remote_server::setup::remote_server_bundled_resources_dir();
     let suffix = dir.strip_prefix("~/")?;
     let dir = dirs::home_dir()?.join(suffix);
@@ -716,7 +718,7 @@ impl ServerModel {
                 me.handle_diff_state_update(dispatch);
             });
         }
-        // Parse the bundled skill catalog from the global install location.
+        // Parse the bundled skill catalog for this helper.
         // Parsing never blocks the initialize handshake: connections that
         // initialize before parsing completes receive the catalog via the
         // completion broadcast instead. Deliberately not feature-flag gated:
@@ -735,7 +737,7 @@ impl ServerModel {
             );
         } else {
             log::info!(
-                "Daemon found no global bundled resources directory; \
+                "Daemon found no bundled resources directory; \
                  bundled skills unavailable on this host"
             );
         }

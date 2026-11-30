@@ -157,6 +157,16 @@ pub enum ControlPath {
     None,
 }
 
+/// How this particular connection established the identity of its helper.
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerVersionCheck {
+    /// The release service supplies a server built for the desktop's release tag.
+    ReleaseTag,
+    /// The transport verified the bundled binary digest and selected its dedicated daemon.
+    BundledDigest,
+}
+
 /// A successful return from [`RemoteTransport::connect`].
 ///
 /// Bundles the live [`RemoteServerClient`] and its [`ClientEvent`]
@@ -171,6 +181,8 @@ pub enum ControlPath {
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub struct Connection {
     pub client: RemoteServerClient,
+    #[cfg(not(target_family = "wasm"))]
+    pub version_check: ServerVersionCheck,
     pub event_rx: Receiver<ClientEvent>,
     /// Receiver for request-failure telemetry events. Separate from
     /// `event_rx` so the failure sender on the client doesn't keep the
@@ -280,20 +292,6 @@ pub trait RemoteTransport: Send + Sync + std::fmt::Debug {
         &self,
         executor: std::sync::Arc<executor::Background>,
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<Connection>> + Send>>;
-
-    /// Remove the remote server binary, forcing a reinstall on the next
-    /// [`install_binary`] call.
-    ///
-    /// Called by the manager after the initialize handshake reports a
-    /// version that disagrees with the client's: the file at the expected
-    /// path is stale/wrong, so we remove it so the next setup sees a miss
-    /// and reinstalls from the CDN instead of looping on the same bad
-    /// binary.
-    ///
-    /// [`install_binary`]: RemoteTransport::install_binary
-    fn remove_remote_server_binary(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 
     /// Returns `true` if the transport considers a reconnect viable after
     /// a spontaneous disconnect with the given exit status.

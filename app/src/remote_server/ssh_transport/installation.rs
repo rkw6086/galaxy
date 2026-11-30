@@ -1,52 +1,141 @@
 #[path = "installation/scp_fallback.rs"]
 mod scp_fallback;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use galaxy_core::channel::{Channel, ChannelState};
 use remote_server::setup::RemotePlatform;
 use remote_server::ssh::SshCommandError;
 use remote_server::transport::{Error, InstallOutcome, InstallSource};
 
-/// Runs the binary install sequence for the SSH transport. It first asks the
-/// remote host to download directly, then falls back to uploading a cached
-/// client-side tarball over SCP when the remote download path fails.
-pub(super) async fn install_binary(socket_path: &Path) -> InstallOutcome {
+/// The locally shipped executable for one remote architecture. The same digest drives
+/// discovery, installation, daemon selection and launch throughout a connection.
+pub(super) struct BundledHelper {
+    tarball: PathBuf,
+    version: String,
+}
+
+impl BundledHelper {
+    pub(super) async fn for_platform(platform: &RemotePlatform) -> Result<Self, Error> {
+        scp_fallback::bundled_helper(platform).await
+    }
+
+    pub(super) fn version(&self) -> &str {
+        &self.version
+    }
+
+    fn legacy_resource_root() -> String {
+        remote_server::setup::remote_server_dir_for_channel(galaxy_core::channel::Channel::Oss)
+    }
+
+    fn directory(&self) -> String {
+        format!(
+            "{}/versions/{}",
+            remote_server::setup::remote_server_dir(),
+            self.version
+        )
+    }
+
+    pub(super) fn binary_path(&self) -> String {
+        format!(
+            "{}/{}",
+            self.directory(),
+            remote_server::setup::binary_name()
+        )
+    }
+
+    /// The inexpensive discovery check also recognizes installations that need repair.
+    /// Verify the executable bytes immediately before every launch, including reconnects.
+    pub(super) async fn is_installed(
+        &self,
+        socket_path: &Path,
+        verify_contents: bool,
+    ) -> Result<bool, Error> {
+        let binary = self.binary_path();
+        let resources = format!("{}/resources", self.directory());
+        let legacy_check = if verify_contents {
+            format!(
+                " && ensure_legacy_resources {resources} {}",
+                Self::legacy_resource_root()
+            )
+        } else {
+            String::new()
+        };
+        let script = format!(
+            "{VERIFY_BUNDLED_HELPER}\n[ -d {resources} ] && helper_matches {binary} {binary}.wormhole-version {} {}{legacy_check}",
+            self.version,
+            if verify_contents { "full" } else { "marker" },
+        );
+        let timeout = if verify_contents {
+            remote_server::setup::INSTALL_TIMEOUT
+        } else {
+            remote_server::setup::CHECK_TIMEOUT
+        };
+        let output = remote_server::ssh::run_ssh_script(socket_path, &script, timeout).await?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            code => Err(Error::ScriptFailed {
+                exit_code: code.unwrap_or(-1),
+                stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            }),
+        }
+    }
+
+    pub(super) async fn install(&self, socket_path: &Path) -> Result<(), Error> {
+        scp_fallback::install_tarball(socket_path, &self.tarball, Some(self)).await
+    }
+}
+
+const VERIFY_BUNDLED_HELPER: &str = include_str!("installation/verify_bundled_helper.sh");
+
+/// Install the selected static Galaxy helper, or use the channel's release service.
+pub(super) async fn install_binary(
+    socket_path: &Path,
+    helper: Option<&BundledHelper>,
+) -> InstallOutcome {
+    if let Some(helper) = helper {
+        log::info!(
+            "Installing bundled Wormhole helper to {}",
+            helper.binary_path()
+        );
+        return InstallOutcome {
+            source: Some(InstallSource::Client),
+            result: helper.install(socket_path).await,
+        };
+    }
+    if remote_server::setup::uses_static_linux_helper() {
+        return InstallOutcome {
+            source: None,
+            result: Err(Error::Other(anyhow::anyhow!(
+                "Galaxy bundles Wormhole helpers for Linux. Install a matching native helper manually on macOS."
+            ))),
+        };
+    }
     let binary_path = remote_server::setup::remote_server_binary();
     log::info!("Installing remote server binary to {binary_path}");
-    let mut outcome = if matches!(ChannelState::channel(), Channel::Local | Channel::Oss) {
-        // Local-first builds never contact Warp's release service. Their
-        // statically linked Linux helpers are bundled with Galaxy and copied
-        // through the SSH connection instead.
-        InstallOutcome {
-            source: Some(InstallSource::Client),
-            result: scp_fallback::install_local_helper(socket_path).await,
-        }
-    } else {
-        match install_on_server(socket_path).await {
-            Ok(()) => InstallOutcome {
-                source: Some(InstallSource::Server),
-                result: Ok(()),
-            },
-            Err(server_err) => {
-                if scp_fallback::should_try_install(&server_err) {
-                    log::info!("Remote server install failed; falling back to SCP upload");
-                    match scp_fallback::install(socket_path).await {
-                        Ok(()) => InstallOutcome {
-                            source: Some(InstallSource::Client),
-                            result: Ok(()),
-                        },
-                        Err(e) => InstallOutcome {
-                            source: Some(InstallSource::Client),
-                            result: Err(e),
-                        },
-                    }
-                } else {
-                    InstallOutcome {
-                        source: Some(InstallSource::Server),
-                        result: Err(server_err),
-                    }
+    let mut outcome = match install_on_server(socket_path).await {
+        Ok(()) => InstallOutcome {
+            source: Some(InstallSource::Server),
+            result: Ok(()),
+        },
+        Err(server_err) => {
+            if scp_fallback::should_try_install(&server_err) {
+                log::info!("Remote server install failed; falling back to SCP upload");
+                match scp_fallback::install(socket_path).await {
+                    Ok(()) => InstallOutcome {
+                        source: Some(InstallSource::Client),
+                        result: Ok(()),
+                    },
+                    Err(e) => InstallOutcome {
+                        source: Some(InstallSource::Client),
+                        result: Err(e),
+                    },
+                }
+            } else {
+                InstallOutcome {
+                    source: Some(InstallSource::Server),
+                    result: Err(server_err),
                 }
             }
         }
@@ -83,13 +172,6 @@ pub(super) async fn install_binary(socket_path: &Path) -> InstallOutcome {
     }
 
     outcome
-}
-
-/// Returns the build marker for the static helper bundled for `platform`, if
-/// this client has one. The SSH transport uses this to avoid copying the helper
-/// when the matching build is already installed remotely.
-pub(super) async fn local_helper_version(platform: &RemotePlatform) -> Option<String> {
-    scp_fallback::local_helper_version(platform).await
 }
 
 /// Runs the install script on the remote host to download and install the

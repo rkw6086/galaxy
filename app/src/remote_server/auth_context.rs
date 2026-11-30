@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use galaxyui::r#async::BoxFuture;
 use remote_server::auth::RemoteServerAuthContext;
+use sha2::{Digest, Sha256};
 
 use crate::auth::auth_state::AuthState;
 use crate::server::server_api::auth::AuthClient;
@@ -58,4 +59,15 @@ fn remote_server_identity_key(auth_state: &AuthState) -> String {
     } else {
         auth_state.anonymous_id()
     }
+}
+
+/// Namespace the bundled helper's socket, PID and database without changing
+/// the user's authentication identity. An opaque key also keeps arbitrarily
+/// long identity strings out of remote path components and process arguments.
+pub(super) fn bundled_helper_daemon_identity(identity_key: &str, helper_version: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(helper_version.as_bytes());
+    hash.update([0]);
+    hash.update(identity_key.as_bytes());
+    format!("wormhole-{:x}", hash.finalize())
 }

@@ -38,7 +38,7 @@ use crate::setup::RemoteOs;
 use crate::setup::UnsupportedReason;
 use crate::setup::{PreinstallCheckResult, RemotePlatform, RemoteServerSetupState};
 #[cfg(not(target_family = "wasm"))]
-use crate::transport::{Connection, ControlPath};
+use crate::transport::{Connection, ControlPath, ServerVersionCheck};
 use crate::transport::{Error, InstallSource, RemoteTransport};
 use crate::HostId;
 
@@ -80,6 +80,21 @@ struct InitializeHandshake {
     host_response_rx: async_channel::Receiver<crate::proto::ServerMessage>,
 }
 
+/// Identifies one connection attempt, including its in-place update and second handshake.
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone, Copy)]
+struct ConnectionAttempt {
+    session_id: SessionId,
+    id: uuid::Uuid,
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl ConnectionAttempt {
+    fn is_current(self, manager: &RemoteServerManager) -> bool {
+        manager.connection_attempts.get(&self.session_id) == Some(&self.id)
+    }
+}
+
 /// Error from [`RemoteServerManager::run_connect_and_handshake`] that
 /// preserves which phase failed so callers can report accurate telemetry.
 #[cfg(not(target_family = "wasm"))]
@@ -92,6 +107,11 @@ enum ConnectAndHandshakeError {
     /// `client.initialize()` handshake failed.
     #[error("{0:#}")]
     Initialize(anyhow::Error),
+    #[error("Wormhole reported release {reported:?}, but this Galaxy build requires {expected:?}")]
+    ReleaseMismatch {
+        expected: &'static str,
+        reported: String,
+    },
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -99,7 +119,7 @@ impl ConnectAndHandshakeError {
     fn phase(&self) -> RemoteServerInitPhase {
         match self {
             Self::Connect(_) => RemoteServerInitPhase::Connect,
-            Self::Initialize(_) => RemoteServerInitPhase::Initialize,
+            Self::Initialize(_) | Self::ReleaseMismatch { .. } => RemoteServerInitPhase::Initialize,
         }
     }
 }
@@ -233,36 +253,6 @@ impl RemoteServerErrorKind {
             ClientError::ServerError { .. } => Self::ServerError,
             ClientError::Protocol(_) | ClientError::UnexpectedResponse => Self::Other,
         }
-    }
-}
-
-/// Returns `true` if the client and server are on compatible versions for
-/// the initialize handshake.
-///
-/// Semantics:
-/// - Both sides carry a non-empty release tag (`Some(_)` client, non-empty
-///   `server` string): the tags must match exactly. Mismatched releases
-///   cause the manager to tear the session down and delete the stale
-///   binary so the next reconnect reinstalls.
-/// - Client has no version (`None`): always compatible. This covers two
-///   dev-loop scenarios:
-///   1. `cargo run` + `script/deploy_remote_server` — neither side
-///      reports a release tag (server string is empty).
-///   2. `cargo run` against a remote that has a release-tagged binary
-///      already installed — the client has no tag but the server does.
-///      Treating this as compatible avoids tearing down and deleting a
-///      perfectly good server binary just because the local dev client
-///      doesn't carry a release tag.
-/// - Client has a version but server reports empty: incompatible. A
-///   release-tagged client should not accept an untagged server — it
-///   likely means the binary was deployed via the dev script rather
-///   than the release channel.
-#[cfg(not(target_family = "wasm"))]
-fn version_is_compatible(client: Option<&str>, server: &str) -> bool {
-    match (client, server.is_empty()) {
-        (Some(c), false) => c == server,
-        (None, _) => true,
-        (Some(_), true) => false,
     }
 }
 
@@ -1316,6 +1306,9 @@ pub struct RemoteServerManager {
     /// Per-session connection state. Each SSH session gets its own dedicated
     /// connection to the remote server.
     sessions: HashMap<SessionId, RemoteSessionState>,
+    /// An earlier install or handshake may finish after the same session starts a new connection.
+    #[cfg(not(target_family = "wasm"))]
+    connection_attempts: HashMap<SessionId, uuid::Uuid>,
     /// Reverse index: host → sessions for O(1) lookup by `HostId`.
     host_to_sessions: HashMap<HostId, HashSet<SessionId>>,
     /// User-facing connection labels by session, applied after the initialize
@@ -1365,6 +1358,8 @@ impl RemoteServerManager {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
         Self {
             sessions: HashMap::new(),
+            #[cfg(not(target_family = "wasm"))]
+            connection_attempts: HashMap::new(),
             host_to_sessions: HashMap::new(),
             session_labels: HashMap::new(),
             spawner: ctx.spawner(),
@@ -1935,15 +1930,15 @@ impl RemoteServerManager {
         T: RemoteTransport,
     {
         let check_result = transport.check_binary().await;
-        let old_binary_result = transport.check_has_old_binary().await;
-        let has_old_binary = match old_binary_result {
-            Ok(has) => has,
-            Err(e) => {
+        let has_old_binary = match &check_result {
+            Ok(true) => true,
+            Ok(false) => transport.check_has_old_binary().await.unwrap_or_else(|e| {
                 log::warn!(
                     "Remote server old-binary detection failed, treating as fresh install: session={session_id:?} error={e}"
                 );
                 false
-            }
+            }),
+            Err(_) => false,
         };
         let _ = spawner
             .spawn(move |me, ctx| {
@@ -2056,6 +2051,13 @@ impl RemoteServerManager {
         }
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn begin_connection_attempt(&mut self, session_id: SessionId) -> ConnectionAttempt {
+        let id = uuid::Uuid::new_v4();
+        self.connection_attempts.insert(session_id, id);
+        ConnectionAttempt { session_id, id }
+    }
+
     /// Entry point for establishing a remote server connection for a session.
     /// This assumes the binary is already installed and executable.
     /// Callers should first call `check_binary` and `install_binary` to ensure the binary is present.
@@ -2095,6 +2097,7 @@ impl RemoteServerManager {
 
             self.sessions
                 .insert(session_id, RemoteSessionState::Connecting);
+            let attempt = self.begin_connection_attempt(session_id);
             if let Some(connection_label) = connection_label {
                 self.session_labels.insert(session_id, connection_label);
             }
@@ -2115,7 +2118,7 @@ impl RemoteServerManager {
             ctx.background_executor()
                 .spawn(async move {
                     match Self::run_connect_and_handshake(
-                        session_id,
+                        attempt,
                         &*transport,
                         &auth_context_for_task,
                         codebase_index_limits,
@@ -2127,13 +2130,15 @@ impl RemoteServerManager {
                         Ok(handshake) => {
                             let _ = spawner
                                 .spawn(move |me, ctx| {
-                                    me.mark_session_connected(
-                                        session_id,
-                                        handshake,
-                                        identity_key,
-                                        transport,
-                                        ctx,
-                                    );
+                                    if attempt.is_current(me) {
+                                        me.mark_session_connected(
+                                            attempt,
+                                            handshake,
+                                            identity_key,
+                                            transport,
+                                            ctx,
+                                        );
+                                    }
                                 })
                                 .await;
                         }
@@ -2146,12 +2151,13 @@ impl RemoteServerManager {
 
                             // Extract the child process from the Initializing
                             // session state so we can asynchronously await its
-                            // exit status on this background thread. Transition
-                            // to Disconnected while we wait so the session slot
-                            // is not empty (an empty slot would be misread as
-                            // "user deregistered" by the is_cancelled check).
+                            // exit status on this background thread. Keep ownership
+                            // of the control path while we wait.
                             let maybe_child_and_stderr = spawner
                                 .spawn(move |me, _ctx| {
+                                    if !attempt.is_current(me) {
+                                        return None;
+                                    }
                                     match me.sessions.remove(&session_id) {
                                         Some(RemoteSessionState::Initializing {
                                             _child,
@@ -2198,21 +2204,14 @@ impl RemoteServerManager {
 
                             let _ = spawner
                                 .spawn(move |me, ctx| {
-                                    // Classify: user cancellation vs real failure.
-                                    //
-                                    // Signal A: session was already deregistered
-                                    // (user exited before the error handler ran,
-                                    // or deregistered during the exit status wait).
-                                    //
-                                    // Signal B: the transport reports the
-                                    // connection is unrecoverable (e.g. SSH
-                                    // exit 255 = ControlMaster death) and the
-                                    // process was not signal-killed (OOM etc.
-                                    // are real failures).
-                                    let is_cancelled = !me.sessions.contains_key(&session_id)
-                                        || exit_status.as_ref().is_some_and(|s| {
-                                            !transport.is_reconnectable(Some(s)) && !s.signal_killed
-                                        });
+                                    if !attempt.is_current(me) {
+                                        return;
+                                    }
+                                    // A closed SSH control master is classified as a cancellation.
+                                    // A signal-killed proxy (e.g. OOM) is a connection failure.
+                                    let is_cancelled = exit_status.as_ref().is_some_and(|s| {
+                                        !transport.is_reconnectable(Some(s)) && !s.signal_killed
+                                    });
 
                                     ctx.emit(RemoteServerManagerEvent::SetupStateChanged {
                                         session_id,
@@ -2238,26 +2237,83 @@ impl RemoteServerManager {
         }
     }
 
-    /// Shared connect + handshake logic used by both `connect_session` and
-    /// `attempt_reconnect`.
-    ///
-    /// 1. Calls `transport.connect()` to establish streams.
-    /// 2. Transitions the session to `Initializing` while the handshake runs.
-    /// 3. Runs the initialize handshake with the current auth token, if any.
-    ///
-    /// Returns `Ok(InitializeHandshake)` on success, or a phase-tagged error.
+    /// Used by both initial connections and reconnects. A release-tagged helper gets
+    /// one in-place reinstall if its handshake disagrees with the expected release.
     #[cfg(not(target_family = "wasm"))]
     async fn run_connect_and_handshake(
-        session_id: SessionId,
+        attempt: ConnectionAttempt,
         transport: &dyn RemoteTransport,
         auth_context: &RemoteServerAuthContext,
         codebase_index_limits: Option<CodebaseIndexLimits>,
         spawner: &ModelSpawner<Self>,
         executor: &Arc<galaxyui_core::r#async::executor::Background>,
     ) -> Result<InitializeHandshake, ConnectAndHandshakeError> {
+        let session_id = attempt.session_id;
+        let connect = || {
+            Self::connect_and_initialize(
+                attempt,
+                transport,
+                auth_context,
+                codebase_index_limits,
+                spawner,
+                executor,
+            )
+        };
+        let result = connect().await;
+        let Err(ConnectAndHandshakeError::ReleaseMismatch { expected, reported }) = result else {
+            return result;
+        };
+
+        // The old proxy keeps ownership of its SSH control path until the new
+        // connection replaces it. Closing the session cancels the retry.
+        let set_stage = |state| {
+            spawner.spawn(move |me, ctx| {
+                let current = attempt.is_current(me);
+                if current {
+                    ctx.emit(RemoteServerManagerEvent::SetupStateChanged { session_id, state });
+                }
+                current
+            })
+        };
+        if !set_stage(RemoteServerSetupState::Updating)
+            .await
+            .unwrap_or(false)
+        {
+            return Err(ConnectAndHandshakeError::Connect(anyhow::anyhow!(
+                "Wormhole session closed before the update"
+            )));
+        }
+        log::info!("Updating Wormhole for {session_id:?} from reported release {reported:?} to {expected:?}");
+        transport.install_binary().await.result.map_err(|e| {
+            ConnectAndHandshakeError::Initialize(anyhow::anyhow!(
+                "Could not install Wormhole for {expected}: {e}"
+            ))
+        })?;
+        if !set_stage(RemoteServerSetupState::Initializing)
+            .await
+            .unwrap_or(false)
+        {
+            return Err(ConnectAndHandshakeError::Connect(anyhow::anyhow!(
+                "Wormhole session closed during the update"
+            )));
+        }
+        connect().await
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    async fn connect_and_initialize(
+        attempt: ConnectionAttempt,
+        transport: &dyn RemoteTransport,
+        auth_context: &RemoteServerAuthContext,
+        codebase_index_limits: Option<CodebaseIndexLimits>,
+        spawner: &ModelSpawner<Self>,
+        executor: &Arc<galaxyui_core::r#async::executor::Background>,
+    ) -> Result<InitializeHandshake, ConnectAndHandshakeError> {
+        let session_id = attempt.session_id;
         // Phase 1: Connect (establish streams, create client).
         let Connection {
             client,
+            version_check,
             event_rx,
             failure_rx,
             host_response_rx,
@@ -2272,12 +2328,11 @@ impl RemoteServerManager {
         let client = Arc::new(client);
         let client_for_init = Arc::clone(&client);
 
-        // Transition to Initializing while the initialize request is in flight.
-        // Guard: if the session was deregistered during `transport.connect()`,
-        // the entry will have been removed; don't re-insert it.
+        // A slow install or SSH connection may finish after this session was
+        // closed or replaced. Only the owning attempt may publish its proxy.
         let was_inserted = spawner
             .spawn(move |me, _ctx| {
-                if !me.sessions.contains_key(&session_id) {
+                if !attempt.is_current(me) {
                     return false;
                 }
                 me.sessions.insert(
@@ -2315,41 +2370,18 @@ impl RemoteServerManager {
             .await
             .map_err(|e| ConnectAndHandshakeError::Initialize(anyhow::anyhow!("{e:#}")))?;
 
-        // Version compatibility check. If the server reports a different
-        // release tag than the client expects, the binary on disk is stale.
-        // Remove it so the next reconnect (or explicit reconnect by the
-        // user) will reinstall.
-        //
-        // For versioned channels (Stable, Preview, Dev, Integration) the
-        // version is also encoded in the binary path and verified by the
-        // pre-connect `check_binary` / post-install verification steps,
-        // so this is a belt-and-suspenders check at zero extra cost (it
-        // uses data already received in the InitializeResponse).
-        let client_version = ChannelState::app_version();
-        if !version_is_compatible(client_version, &resp.server_version) {
-            log::warn!(
-                "Remote server version mismatch, removing stale binary: session={session_id:?} \
-                 client={client_version:?} server={:?}",
-                resp.server_version
-            );
-
-            const REMOVAL_TIMEOUT: Duration = Duration::from_secs(5);
-
-            if let Err(e) = transport
-                .remove_remote_server_binary()
-                .with_timeout(REMOVAL_TIMEOUT)
-                .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out after {REMOVAL_TIMEOUT:?}")))
-            {
-                log::warn!(
-                    "Remote server stale binary removal failed: session={session_id:?} error={e:#}"
-                );
+        // Bundled helpers are built independently of Galaxy and can legitimately
+        // report an empty or older desktop tag. Their exact bytes and daemon
+        // namespace were selected by the transport before this handshake.
+        if version_check == ServerVersionCheck::ReleaseTag {
+            if let Some(expected) = ChannelState::app_version() {
+                if resp.server_version != expected {
+                    return Err(ConnectAndHandshakeError::ReleaseMismatch {
+                        expected,
+                        reported: resp.server_version,
+                    });
+                }
             }
-            return Err(ConnectAndHandshakeError::Initialize(anyhow::anyhow!(
-                "remote server version mismatch (client: {client_version:?}, \
-                 server: {:?}); reconnect to reinstall",
-                resp.server_version
-            )));
         }
 
         log::info!(
@@ -2408,6 +2440,8 @@ impl RemoteServerManager {
     ///   outright. Unlike `SessionDisconnected`, this one never fires for
     ///   spontaneous drops -- only for explicit teardown.
     pub fn deregister_session(&mut self, session_id: SessionId, ctx: &mut ModelContext<Self>) {
+        #[cfg(not(target_family = "wasm"))]
+        self.connection_attempts.remove(&session_id);
         self.last_navigation.remove(&session_id);
         self.session_bootstrap_info.remove(&session_id);
         self.session_platforms.remove(&session_id);
@@ -3625,21 +3659,25 @@ impl RemoteServerManager {
     #[cfg(not(target_family = "wasm"))]
     fn mark_session_connected(
         &mut self,
-        session_id: SessionId,
+        connection_attempt: ConnectionAttempt,
         handshake: InitializeHandshake,
         identity_key: String,
         transport: Arc<dyn RemoteTransport>,
         ctx: &mut ModelContext<Self>,
     ) {
+        let session_id = connection_attempt.session_id;
         let InitializeHandshake {
             host_id,
             event_rx,
             failure_rx,
             host_response_rx,
         } = handshake;
-        log::info!("Remote server connected: session={session_id:?} host={host_id}");
-
-        // Only transition if the session is still in Initializing state.
+        if !matches!(
+            self.sessions.get(&session_id),
+            Some(RemoteSessionState::Initializing { .. })
+        ) {
+            return;
+        }
         let Some(RemoteSessionState::Initializing {
             client,
             _child,
@@ -3651,6 +3689,7 @@ impl RemoteServerManager {
         };
 
         let is_first_session = !self.host_to_sessions.contains_key(&host_id);
+        log::info!("Remote server connected: session={session_id:?} host={host_id}");
         self.sessions.insert(
             session_id,
             RemoteSessionState::Connected {
@@ -3669,10 +3708,14 @@ impl RemoteServerManager {
         ctx.spawn_stream_local(
             event_rx,
             move |me, event, ctx| {
-                me.forward_client_event(session_id, event, ctx);
+                if connection_attempt.is_current(me) {
+                    me.forward_client_event(session_id, event, ctx);
+                }
             },
             move |me, ctx| {
-                me.mark_session_disconnected(session_id, ctx);
+                if connection_attempt.is_current(me) {
+                    me.mark_session_disconnected(session_id, ctx);
+                }
             },
         );
         // Drain the separate failure channel for request-failed telemetry.
@@ -3940,6 +3983,7 @@ impl RemoteServerManager {
             "Attempting reconnect: session={session_id:?} attempt={attempt}/{MAX_RECONNECT_ATTEMPTS}"
         );
 
+        let connection_attempt = self.begin_connection_attempt(session_id);
         self.sessions.insert(
             session_id,
             RemoteSessionState::Reconnecting {
@@ -3962,7 +4006,7 @@ impl RemoteServerManager {
                 // Check if the session was deregistered during the delay.
                 // (Checked via spawner since sessions lives on the main thread.)
                 let was_removed = spawner
-                    .spawn(move |me, _ctx| !me.sessions.contains_key(&session_id))
+                    .spawn(move |me, _ctx| !connection_attempt.is_current(me))
                     .await
                     .unwrap_or(true);
                 if was_removed {
@@ -3971,7 +4015,7 @@ impl RemoteServerManager {
                 }
 
                 match Self::run_connect_and_handshake(
-                    session_id,
+                    connection_attempt,
                     &*transport_clone,
                     &auth_context_for_task,
                     codebase_index_limits_for_task,
@@ -3985,7 +4029,7 @@ impl RemoteServerManager {
                             .spawn(move |me, ctx| {
                                 // If the session was deregistered during the
                                 // handshake, don't resurrect it.
-                                if !me.sessions.contains_key(&session_id) {
+                                if !connection_attempt.is_current(me) {
                                     log::info!(
                                         "Remote server session deregistered during reconnect handshake, aborting: session={session_id:?}"
                                     );
@@ -3993,7 +4037,7 @@ impl RemoteServerManager {
                                 }
                                 let host_id = handshake.host_id.clone();
                                 me.mark_session_connected(
-                                    session_id,
+                                    connection_attempt,
                                     handshake,
                                     identity_key,
                                     transport,
@@ -4018,7 +4062,7 @@ impl RemoteServerManager {
                             .spawn(move |me, ctx| {
                                 // If the session was deregistered during the
                                 // handshake, don't retry or insert Disconnected.
-                                if !me.sessions.contains_key(&session_id) {
+                                if !connection_attempt.is_current(me) {
                                     log::info!(
                                         "Remote server session deregistered during reconnect handshake, aborting: session={session_id:?}"
                                     );
@@ -4026,6 +4070,7 @@ impl RemoteServerManager {
                                 }
                                 me.handle_reconnect_failure(
                                     session_id,
+                                    !matches!(e, ConnectAndHandshakeError::ReleaseMismatch { .. }),
                                     ReconnectParams {
                                         attempt,
                                         host_id,
@@ -4051,10 +4096,11 @@ impl RemoteServerManager {
     fn handle_reconnect_failure(
         &mut self,
         session_id: SessionId,
+        retryable: bool,
         params: ReconnectParams,
         ctx: &mut ModelContext<Self>,
     ) {
-        if params.attempt < MAX_RECONNECT_ATTEMPTS {
+        if retryable && params.attempt < MAX_RECONNECT_ATTEMPTS {
             self.attempt_reconnect(
                 session_id,
                 ReconnectParams {

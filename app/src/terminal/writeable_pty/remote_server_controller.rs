@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use galaxy_core::SessionId;
@@ -278,8 +277,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
 
         match result {
             Ok(true) => {
-                let socket_path = transport.socket_path().clone();
-                let warp_owns_control_master = transport.warp_owns_control_master();
                 let connection_label = connection_label_for_session_info(&session_info);
                 self.state = SshInitState::AwaitingConnect {
                     session_id,
@@ -288,8 +285,7 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                 };
                 self.connect_session_for_current_identity(
                     session_id,
-                    socket_path,
-                    warp_owns_control_master,
+                    transport,
                     connection_label,
                     ctx,
                 );
@@ -513,8 +509,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
             };
         match result {
             Ok(()) => {
-                let socket_path = transport.socket_path().clone();
-                let warp_owns_control_master = transport.warp_owns_control_master();
                 let connection_label = connection_label_for_session_info(&session_info);
                 self.state = SshInitState::AwaitingConnect {
                     session_id,
@@ -523,8 +517,7 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                 };
                 self.connect_session_for_current_identity(
                     session_id,
-                    socket_path,
-                    warp_owns_control_master,
+                    transport,
                     connection_label,
                     ctx,
                 );
@@ -558,14 +551,12 @@ impl<T: EventLoopSender> RemoteServerController<T> {
     fn connect_session_for_current_identity(
         &mut self,
         session_id: SessionId,
-        socket_path: PathBuf,
-        warp_owns_control_master: bool,
+        transport: SshTransport,
         connection_label: String,
         ctx: &mut ModelContext<Self>,
     ) {
         let auth_context = self.build_auth_context(ctx);
-        let transport =
-            SshTransport::new(socket_path, auth_context.clone(), warp_owns_control_master);
+        let transport = transport.with_auth_context(auth_context.clone());
         RemoteServerManager::handle(ctx).update(ctx, |mgr, ctx| {
             mgr.connect_session(
                 session_id,

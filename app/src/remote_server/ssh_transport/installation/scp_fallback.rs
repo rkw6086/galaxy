@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::BundledHelper;
 use anyhow::Context as _;
 use futures::{AsyncWriteExt as _, TryStreamExt as _};
 use http_client::StatusCode;
@@ -11,6 +12,8 @@ const REMOTE_SERVER_TARBALL_CACHE_FILE_NAME: &str = "oz.tar.gz";
 const WORMHOLE_HELPER_TARBALL_FILE_NAME: &str = "galaxy-wormhole.tar.gz";
 const WORMHOLE_HELPER_VERSION_FILE_NAME: &str = "galaxy-wormhole.version";
 const WORMHOLE_HELPERS_DIR_ENV: &str = "GALAXY_WORMHOLE_HELPERS_DIR";
+// The bundled Linux archives exceed 50 MB. Allow them to finish over slower SSH links.
+const BUNDLED_HELPER_UPLOAD_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 const REMOTE_SERVER_TARBALL_DOWNLOAD_ATTEMPTS: usize = 3;
 // The local SCP fallback download can run over slow or captive networks. Match
@@ -28,27 +31,41 @@ pub(super) fn should_try_install(error: &Error) -> bool {
     !matches!(error, Error::ScriptFailed { exit_code, .. } if *exit_code == 2)
 }
 
-/// Installs the static Linux helper shipped with local-first Galaxy builds.
-/// No network download is attempted: the selected artifact is copied directly
-/// through the existing SSH control connection.
-pub(super) async fn install_local_helper(socket_path: &Path) -> Result<(), Error> {
-    let platform = super::super::detect_remote_platform(socket_path).await?;
-    let client_tarball_path = local_helper_tarball(&platform).ok_or_else(|| {
+/// Resolve one archive and its SHA-256 together so a missing or malformed sidecar
+/// cannot silently select an unversioned remote executable.
+pub(super) async fn bundled_helper(platform: &RemotePlatform) -> Result<BundledHelper, Error> {
+    let tarball = local_helper_tarball(platform).ok_or_else(|| {
         Error::Other(anyhow::anyhow!(
-            "Galaxy does not contain a Wormhole helper for Linux {}. Expected {} under the bundled resources or {}.",
+            "Galaxy has no bundled Wormhole helper for {} {}.",
+            platform.os.as_str(),
             platform.arch.as_str(),
-            helper_relative_path(&platform)
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(|| "a supported Linux platform directory".to_string()),
-            WORMHOLE_HELPERS_DIR_ENV,
         ))
     })?;
-
-    log::info!(
-        "Using bundled Wormhole helper at {}",
-        client_tarball_path.display()
-    );
-    install_tarball(socket_path, &client_tarball_path).await
+    let marker = tarball.with_file_name(WORMHOLE_HELPER_VERSION_FILE_NAME);
+    let version = async_fs::read_to_string(&marker)
+        .await
+        .with_context(|| {
+            format!(
+                "Cannot read Wormhole helper version at {}",
+                marker.display()
+            )
+        })
+        .map_err(Error::Other)?;
+    let version = version.trim();
+    if version.len() != 64
+        || !version
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(Error::Other(anyhow::anyhow!(
+            "Invalid Wormhole helper SHA-256 at {}",
+            marker.display()
+        )));
+    }
+    Ok(BundledHelper {
+        tarball,
+        version: version.to_owned(),
+    })
 }
 
 /// Installs the remote server via SCP fallback.
@@ -62,11 +79,14 @@ pub(super) async fn install(socket_path: &Path) -> Result<(), Error> {
     let client_tarball_path = cached_remote_server_tarball(&platform)
         .await
         .map_err(Error::Other)?;
-    install_tarball(socket_path, &client_tarball_path).await
+    install_tarball(socket_path, &client_tarball_path, None).await
 }
 
-async fn install_tarball(socket_path: &Path, client_tarball_path: &Path) -> Result<(), Error> {
-    let timeout = remote_server::setup::SCP_INSTALL_TIMEOUT;
+pub(super) async fn install_tarball(
+    socket_path: &Path,
+    client_tarball_path: &Path,
+    helper: Option<&BundledHelper>,
+) -> Result<(), Error> {
     let install_dir = remote_server::setup::remote_server_dir();
     let remote_tarball_name = format!("oz-upload-{}.tar.gz", uuid::Uuid::new_v4());
     let remote_tarball_path = format!("{install_dir}/{remote_tarball_name}");
@@ -91,31 +111,60 @@ async fn install_tarball(socket_path: &Path, client_tarball_path: &Path) -> Resu
     }
 
     log::info!("Uploading tarball to remote at {remote_tarball_path}");
-    remote_server::ssh::scp_upload(
-        socket_path,
-        client_tarball_path,
-        &remote_tarball_path,
-        timeout,
-    )
-    .await
-    .map_err(Error::Other)?;
 
-    log::info!("Running extraction via install script with tarball at {remote_tarball_path}");
-    let script = remote_server::setup::install_script(Some(&remote_tarball_path));
-
-    let output = remote_server::ssh::run_ssh_script(socket_path, &script, timeout)
-        .await
-        .map_err(Error::from)?;
-    if output.status.success() {
-        Ok(())
+    let script = if let Some(helper) = helper {
+        // All substitutions are fixed channel paths, a generated UUID, or a validated digest.
+        format!(
+            "root={install_dir}\nlegacy_root={}\nupload={remote_tarball_path}\nversion={}\nname={}\n{}\n{}",
+            BundledHelper::legacy_resource_root(),
+            helper.version(),
+            remote_server::setup::binary_name(),
+            super::VERIFY_BUNDLED_HELPER,
+            include_str!("install_bundled_helper.sh"),
+        )
     } else {
-        let code = output.status.code().unwrap_or(-1);
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-        Err(Error::ScriptFailed {
-            exit_code: code,
-            stderr,
-        })
+        remote_server::setup::install_script(Some(&remote_tarball_path))
+    };
+
+    let transfer = async {
+        remote_server::ssh::scp_upload(
+            socket_path,
+            client_tarball_path,
+            &remote_tarball_path,
+            if helper.is_some() {
+                BUNDLED_HELPER_UPLOAD_TIMEOUT
+            } else {
+                remote_server::setup::SCP_INSTALL_TIMEOUT
+            },
+        )
+        .await
+        .map_err(Error::Other)?;
+        log::info!("Extracting remote server archive at {remote_tarball_path}");
+        let output = remote_server::ssh::run_ssh_script(
+            socket_path,
+            &script,
+            remote_server::setup::SCP_INSTALL_TIMEOUT,
+        )
+        .await?;
+        if !output.status.success() {
+            return Err(Error::ScriptFailed {
+                exit_code: output.status.code().unwrap_or(-1),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            });
+        }
+        Ok(())
     }
+    .await;
+    if transfer.is_err() {
+        // SCP can leave a partial file before the remote installer gets a chance to clean it.
+        let _ = remote_server::ssh::run_ssh_command(
+            socket_path,
+            &format!("rm -f {remote_tarball_path}"),
+            remote_server::setup::CHECK_TIMEOUT,
+        )
+        .await;
+    }
+    transfer
 }
 
 fn helper_relative_path(platform: &RemotePlatform) -> Option<PathBuf> {
@@ -159,17 +208,6 @@ fn local_helper_tarball(platform: &RemotePlatform) -> Option<PathBuf> {
         })
 }
 
-pub(super) async fn local_helper_version(platform: &RemotePlatform) -> Option<String> {
-    let tarball = local_helper_tarball(platform)?;
-    let version_path = tarball.parent()?.join(WORMHOLE_HELPER_VERSION_FILE_NAME);
-    let version = async_fs::read_to_string(version_path).await.ok()?;
-    let version = version.trim();
-    if version.is_empty() || !version.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some(version.to_owned())
-}
-
 fn remote_server_tarball_cache_root() -> PathBuf {
     galaxy_core::paths::cache_dir()
         .join("remote-server")
@@ -206,11 +244,6 @@ async fn is_valid_cached_tarball(path: &Path) -> bool {
 /// Reuses an existing cached tarball when available; otherwise downloads the
 /// tarball into the cache and returns the newly cached path.
 async fn cached_remote_server_tarball(platform: &RemotePlatform) -> anyhow::Result<PathBuf> {
-    if let Some(path) = local_helper_tarball(platform) {
-        log::info!("Using bundled Wormhole helper at {}", path.display());
-        return Ok(path);
-    }
-
     let cache_path = remote_server_tarball_cache_path(platform);
     if is_valid_cached_tarball(&cache_path).await {
         log::info!(

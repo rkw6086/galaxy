@@ -339,9 +339,14 @@ pub fn parse_uname_output(
 /// - dev:         `~/.warp-core-dev/remote-server`
 /// - local:       `~/.warp-core-local/remote-server`
 /// - integration: `~/.warp-core-dev/remote-server`
-/// - warp-core-oss: `~/.warp-core-oss/remote-server`
+/// - warp-core-oss: `~/.warp-core-dev/remote-server`
 pub fn remote_server_dir() -> String {
-    let warp_dir = match ChannelState::channel() {
+    remote_server_dir_for_channel(ChannelState::channel())
+}
+
+/// Some clients ship an OSS helper even when the desktop runs on the Local channel.
+pub fn remote_server_dir_for_channel(channel: Channel) -> String {
+    let warp_dir = match channel {
         Channel::Stable => ".warp-core",
         Channel::Preview => ".warp-core-preview",
         Channel::Dev | Channel::Integration => ".warp-core-dev",
@@ -462,8 +467,8 @@ pub fn binary_name() -> &'static str {
     ChannelState::channel().cli_command_name()
 }
 
-/// Returns the full remote binary path for the current channel and client
-/// version.
+/// Returns the remote binary path for a hosted release or manual deployment.
+/// A packaged Linux Wormhole helper instead lives in a digest-specific directory.
 ///
 /// The path-versioning rule is keyed strictly off [`Channel`]:
 ///
@@ -499,16 +504,6 @@ pub fn remote_server_binary() -> String {
 /// with a non-zero exit of its own.
 pub fn binary_check_command() -> String {
     format!("{} --version", remote_server_binary())
-}
-
-/// Returns the shell command to remove the current remote-server binary.
-///
-/// The global bundled resources directory is deliberately left in place:
-/// the next install overwrites it, and an older daemon that is still
-/// running parsed its skills at startup.
-pub fn remote_server_removal_command() -> String {
-    let binary = remote_server_binary();
-    format!("rm -f {binary} {binary}.wormhole-version")
 }
 
 /// Returns whether this channel ships a statically linked Linux Wormhole
