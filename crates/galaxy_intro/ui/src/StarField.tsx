@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 
-const DESCENT_START_SECONDS = 3.5;
-const CORE_REVEAL_SECONDS = 14;
-const ARRIVAL_SECONDS = 16.25;
+const CORE_REVEAL_SECONDS = 21;
+// The title's 0.75s fade completes the 25-second transition.
+const ARRIVAL_SECONDS = 24.25;
 const palette = ["#bed8ff", "#9cb0ff", "#e0ccff", "#ffebd6", "#ffffff"];
 export type Scene = "starting" | "flying" | "landed";
 
@@ -97,17 +97,18 @@ function drawScene(ctx: CanvasRenderingContext2D, width: number, height: number,
 
   const arrival = smooth(CORE_REVEAL_SECONDS, ARRIVAL_SECONDS, time);
   if (disc && time < ARRIVAL_SECONDS) {
-    const flight = Math.max(0, (time - DESCENT_START_SECONDS) / (ARRIVAL_SECONDS - DESCENT_START_SECONDS));
-    // Ease into the approach, then cover equal ratios of distance so the
-    // camera keeps moving visibly from the outer arms all the way to the core.
-    const travel = flight * flight * (2 - flight);
+    // A cosine ease gives the camera its fastest relative zoom halfway in.
+    // Star trails follow its speed and shorten again as the core dissolves.
+    const phase = Math.PI * time / ARRIVAL_SECONDS;
+    const travel = (1 - Math.cos(phase)) / 2;
+    const speed = Math.sin(phase);
     const size = Math.min(width * 1.18, height * 1.65);
     const zoom = 16 ** travel;
     ctx.save();
     ctx.translate(width / 2, height / 2);
-    ctx.rotate(-0.27 + 0.10 * flight);
-    ctx.scale(zoom, zoom * (0.65 + 0.25 * flight));
-    ctx.rotate(-0.6 + time * 0.095 + flight ** 2 * 0.62);
+    ctx.rotate(-0.27 + 0.10 * travel);
+    ctx.scale(zoom, zoom * (0.65 + 0.25 * travel));
+    ctx.rotate(-0.6 + time * 0.035 + travel * 1.3);
     ctx.globalAlpha = smooth(-0.12, 1.85, time) * (1 - arrival);
     ctx.drawImage(disc, -size / 2, -size / 2, size, size);
     ctx.restore();
@@ -125,7 +126,7 @@ function drawScene(ctx: CanvasRenderingContext2D, width: number, height: number,
       ctx.globalAlpha = smooth(0.55, 2.6, time) * (1 - arrival) * Math.min(0.86, 0.55 / depth);
       ctx.strokeStyle = star.color;
       ctx.lineWidth = Math.min(3.5, star.size / depth);
-      const tailDepth = depth + 0.095 * travel;
+      const tailDepth = depth + 0.095 * speed;
       ctx.beginPath();
       ctx.moveTo(width / 2 + star.x * scale / tailDepth, height / 2 + star.y * scale / tailDepth);
       ctx.lineTo(x + 0.35, y + 0.35);
@@ -164,7 +165,7 @@ export function StarField({ scene, onArrival }: { scene: Scene; onArrival: () =>
       drawScene(ctx, width, height, elapsed, disc);
     };
     const tick = (now: number) => {
-      if (previous !== null) elapsed += Math.min((now - previous) / 1000, 0.15);
+      if (previous !== null) elapsed += (now - previous) / 1000;
       previous = now;
       if (elapsed >= ARRIVAL_SECONDS) {
         onArrival();
