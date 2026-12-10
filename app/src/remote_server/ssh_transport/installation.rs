@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use remote_server::setup::RemotePlatform;
 use remote_server::ssh::SshCommandError;
-use remote_server::transport::{Error, InstallOutcome, InstallSource};
+use remote_server::transport::{Error, InstallMode, InstallOutcome, InstallSource};
 
 /// The locally shipped executable for one remote architecture. The same digest drives
 /// discovery, installation, daemon selection and launch throughout a connection.
@@ -53,16 +53,19 @@ impl BundledHelper {
     ) -> Result<bool, Error> {
         let binary = self.binary_path();
         let resources = format!("{}/resources", self.directory());
-        let legacy_check = if verify_contents {
+        let after_verification = if verify_contents {
             format!(
-                " && ensure_legacy_resources {resources} {}",
-                Self::legacy_resource_root()
+                " && ensure_legacy_resources {resources} {} && retire_obsolete_helpers {} {} {}",
+                Self::legacy_resource_root(),
+                remote_server::setup::remote_server_dir(),
+                remote_server::setup::binary_name(),
+                self.version,
             )
         } else {
             String::new()
         };
         let script = format!(
-            "{VERIFY_BUNDLED_HELPER}\n[ -d {resources} ] && helper_matches {binary} {binary}.wormhole-version {} {}{legacy_check}",
+            "{VERIFY_BUNDLED_HELPER}\n[ -d {resources} ] && helper_matches {binary} {binary}.wormhole-version {} {}{after_verification}",
             self.version,
             if verify_contents { "full" } else { "marker" },
         );
@@ -82,8 +85,8 @@ impl BundledHelper {
         }
     }
 
-    pub(super) async fn install(&self, socket_path: &Path) -> Result<(), Error> {
-        scp_fallback::install_tarball(socket_path, &self.tarball, Some(self)).await
+    pub(super) async fn install(&self, socket_path: &Path, mode: InstallMode) -> Result<(), Error> {
+        scp_fallback::install_tarball(socket_path, &self.tarball, Some((self, mode))).await
     }
 }
 
@@ -93,6 +96,7 @@ const VERIFY_BUNDLED_HELPER: &str = include_str!("installation/verify_bundled_he
 pub(super) async fn install_binary(
     socket_path: &Path,
     helper: Option<&BundledHelper>,
+    mode: InstallMode,
 ) -> InstallOutcome {
     if let Some(helper) = helper {
         log::info!(
@@ -101,7 +105,7 @@ pub(super) async fn install_binary(
         );
         return InstallOutcome {
             source: Some(InstallSource::Client),
-            result: helper.install(socket_path).await,
+            result: helper.install(socket_path, mode).await,
         };
     }
     if remote_server::setup::uses_static_linux_helper() {

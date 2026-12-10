@@ -39,6 +39,10 @@ mod bundled_installer {
     const INSTALL: &str = include_str!("ssh_transport/installation/install_bundled_helper.sh");
 
     fn install_helper(root: &Path, release: &str) -> PathBuf {
+        install_with_mode(root, release, false)
+    }
+
+    fn install_with_mode(root: &Path, release: &str, replace: bool) -> PathBuf {
         let fixture = tempfile::tempdir().unwrap();
         let source = fixture.path().join("source");
         fs::create_dir_all(source.join("resources")).unwrap();
@@ -67,6 +71,7 @@ mod bundled_installer {
             .arg(format!("{VERIFY}\n{INSTALL}"))
             .env("root", root)
             .env("legacy_root", root)
+            .env("replace", replace.to_string())
             .env("upload", &upload)
             .env("version", &digest)
             .env("name", BINARY)
@@ -123,6 +128,21 @@ mod bundled_installer {
             fs::read_to_string(legacy.join("skill.txt")).unwrap(),
             "legacy skill"
         );
+    }
+
+    #[test]
+    fn incompatible_daemon_repair_replaces_even_a_matching_executable() {
+        use std::os::unix::fs::MetadataExt;
+
+        let host = tempfile::tempdir().unwrap();
+        let slot = install_helper(host.path(), "current");
+        let binary = slot.join(BINARY);
+        let original = fs::File::open(&binary).unwrap().metadata().unwrap().ino();
+        install_helper(host.path(), "current");
+        assert_eq!(fs::metadata(&binary).unwrap().ino(), original);
+        install_with_mode(host.path(), "current", true);
+        assert_ne!(fs::metadata(&binary).unwrap().ino(), original);
+        assert_eq!(verification_exit_code(&slot), Some(0));
     }
 
     #[test]

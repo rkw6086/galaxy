@@ -6,7 +6,7 @@ use anyhow::Context as _;
 use futures::{AsyncWriteExt as _, TryStreamExt as _};
 use http_client::StatusCode;
 use remote_server::setup::RemotePlatform;
-use remote_server::transport::Error;
+use remote_server::transport::{Error, InstallMode};
 
 const REMOTE_SERVER_TARBALL_CACHE_FILE_NAME: &str = "oz.tar.gz";
 const WORMHOLE_HELPER_TARBALL_FILE_NAME: &str = "galaxy-wormhole.tar.gz";
@@ -85,7 +85,7 @@ pub(super) async fn install(socket_path: &Path) -> Result<(), Error> {
 pub(super) async fn install_tarball(
     socket_path: &Path,
     client_tarball_path: &Path,
-    helper: Option<&BundledHelper>,
+    helper: Option<(&BundledHelper, InstallMode)>,
 ) -> Result<(), Error> {
     let install_dir = remote_server::setup::remote_server_dir();
     let remote_tarball_name = format!("oz-upload-{}.tar.gz", uuid::Uuid::new_v4());
@@ -112,13 +112,14 @@ pub(super) async fn install_tarball(
 
     log::info!("Uploading tarball to remote at {remote_tarball_path}");
 
-    let script = if let Some(helper) = helper {
+    let script = if let Some((helper, mode)) = helper {
         // All substitutions are fixed channel paths, a generated UUID, or a validated digest.
         format!(
-            "root={install_dir}\nlegacy_root={}\nupload={remote_tarball_path}\nversion={}\nname={}\n{}\n{}",
+            "root={install_dir}\nlegacy_root={}\nupload={remote_tarball_path}\nversion={}\nname={}\nreplace={}\n{}\n{}",
             BundledHelper::legacy_resource_root(),
             helper.version(),
             remote_server::setup::binary_name(),
+            mode == InstallMode::ReplaceIncompatible,
             super::VERIFY_BUNDLED_HELPER,
             include_str!("install_bundled_helper.sh"),
         )

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { afterEach, test } from 'node:test';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
@@ -15,11 +16,14 @@ afterEach(async () => {
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'galaxy-prep-test-'));
   roots.push(root);
+  const schema = new URL('../../crates/remote_server/proto/remote_server.proto', import.meta.url);
+  const protocol = createHash('sha256').update((await fs.readFile(schema, 'utf8')).replaceAll('\r', '')).digest('hex');
   for (const architecture of ['linux-x86_64', 'linux-aarch64']) {
     const helpers = path.join(root, 'resources/wormhole-helpers', architecture);
     await fs.mkdir(helpers, { recursive: true });
     await fs.writeFile(path.join(helpers, 'galaxy-wormhole.tar.gz'), gzipSync(`prebuilt ${architecture}`));
     await fs.writeFile(path.join(helpers, 'galaxy-wormhole.version'), `${'a'.repeat(64)}\n`);
+    await fs.writeFile(path.join(helpers, 'galaxy-wormhole.protocol'), `${protocol} ${'a'.repeat(64)}\n`);
   }
   const state = { commit: 'a'.repeat(40), branch: 'main', status: '', rustc: 'rustc 1\nhost: aarch64-apple-darwin', cargo: 'cargo 1', bundle: 'cargo-bundle 1', clang: 'clang 1', sdkPath: '/sdk/one', sdkVersion: '14.0', sdkBuild: '22A', developerDir: '/Library/Developer/CommandLineTools', ignoredResources: '', builds: 0, fail: false, commands: [] };
   const stateTarget = path.join(root, 'target');
@@ -346,7 +350,7 @@ test('fresh and reused private bundles include both prebuilt Wormhole helpers wi
     const result = await f.prepare();
     assert.equal(result.reused, reused);
     for (const architecture of ['linux-x86_64', 'linux-aarch64']) {
-      for (const filename of ['galaxy-wormhole.tar.gz', 'galaxy-wormhole.version']) {
+      for (const filename of ['galaxy-wormhole.tar.gz', 'galaxy-wormhole.version', 'galaxy-wormhole.protocol']) {
         assert.deepEqual(
           await fs.readFile(path.join(result.appPath, 'Contents/Resources/wormhole-helpers', architecture, filename)),
           await fs.readFile(path.join(f.root, 'resources/wormhole-helpers', architecture, filename)),
@@ -360,7 +364,7 @@ test('fresh and reused private bundles include both prebuilt Wormhole helpers wi
 });
 
 test('missing or invalid prebuilt helpers fail before Cargo bundling', async () => {
-  for (const filename of ['galaxy-wormhole.tar.gz', 'galaxy-wormhole.version']) {
+  for (const filename of ['galaxy-wormhole.tar.gz', 'galaxy-wormhole.version', 'galaxy-wormhole.protocol']) {
     const f = await fixture();
     await fs.rm(path.join(f.root, 'resources/wormhole-helpers/linux-aarch64', filename));
     await assert.rejects(f.prepare(), /Prebuilt Wormhole helper linux-aarch64 is missing or invalid.*will not compile/);
@@ -369,6 +373,7 @@ test('missing or invalid prebuilt helpers fail before Cargo bundling', async () 
   for (const [filename, content] of [
     ['galaxy-wormhole.tar.gz', 'not a gzip archive, even though this file is long enough'],
     ['galaxy-wormhole.version', 'invalid version'],
+    ['galaxy-wormhole.protocol', `${'0'.repeat(64)} ${'a'.repeat(64)}\n`],
   ]) {
     const f = await fixture();
     await fs.writeFile(path.join(f.root, 'resources/wormhole-helpers/linux-x86_64', filename), content);

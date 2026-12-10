@@ -24,8 +24,8 @@ fi
 if [ "$payload" != "$work/$name" ]; then mv "$payload" "$work/$name"; fi
 mv "$work/wormhole-version" "$work/$name.wormhole-version"
 
-# Publish the whole installation in one rename. If another client already
-# installed this exact version, repair only this slot using atomic file renames.
+# Publish only after the replacement has passed verification. A racing normal
+# install must keep the winner's inode so both sessions reach the same daemon.
 if mv -T "$work" "$slot" 2>/dev/null; then
     work=
 else
@@ -33,8 +33,10 @@ else
     if [ ! -d "$slot/resources" ]; then
         mv -T "$work/resources" "$slot/resources" || [ -d "$slot/resources" ]
     fi
-    mv -fT "$work/$name" "$slot/$name"
-    mv -fT "$work/$name.wormhole-version" "$slot/$name.wormhole-version"
+    if [ "${replace:-false}" = true ] || ! helper_matches "$slot/$name" "$slot/$name.wormhole-version" "$version" full; then
+        mv -fT "$work/$name" "$slot/$name"
+        mv -fT "$work/$name.wormhole-version" "$slot/$name.wormhole-version"
+    fi
 fi
 
 ensure_legacy_resources "$slot/resources" "$legacy_root"

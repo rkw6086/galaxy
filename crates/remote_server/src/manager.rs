@@ -38,7 +38,7 @@ use crate::setup::RemoteOs;
 use crate::setup::UnsupportedReason;
 use crate::setup::{PreinstallCheckResult, RemotePlatform, RemoteServerSetupState};
 #[cfg(not(target_family = "wasm"))]
-use crate::transport::{Connection, ControlPath, ServerVersionCheck};
+use crate::transport::{Connection, ControlPath, InstallMode, ServerVersionCheck};
 use crate::transport::{Error, InstallSource, RemoteTransport};
 use crate::HostId;
 
@@ -107,11 +107,8 @@ enum ConnectAndHandshakeError {
     /// `client.initialize()` handshake failed.
     #[error("{0:#}")]
     Initialize(anyhow::Error),
-    #[error("Wormhole reported release {reported:?}, but this Galaxy build requires {expected:?}")]
-    ReleaseMismatch {
-        expected: &'static str,
-        reported: String,
-    },
+    #[error("{0}")]
+    IncompatibleHelper(String),
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -119,7 +116,7 @@ impl ConnectAndHandshakeError {
     fn phase(&self) -> RemoteServerInitPhase {
         match self {
             Self::Connect(_) => RemoteServerInitPhase::Connect,
-            Self::Initialize(_) | Self::ReleaseMismatch { .. } => RemoteServerInitPhase::Initialize,
+            Self::Initialize(_) | Self::IncompatibleHelper(_) => RemoteServerInitPhase::Initialize,
         }
     }
 }
@@ -2030,7 +2027,7 @@ impl RemoteServerManager {
             let spawner = self.spawner.clone();
             ctx.background_executor()
                 .spawn(async move {
-                    let outcome = transport.install_binary().await;
+                    let outcome = transport.install_binary(InstallMode::EnsureInstalled).await;
                     let _ = spawner
                         .spawn(move |_me, ctx| {
                             if let Err(error) = &outcome.result {
@@ -2237,8 +2234,7 @@ impl RemoteServerManager {
         }
     }
 
-    /// Used by both initial connections and reconnects. A release-tagged helper gets
-    /// one in-place reinstall if its handshake disagrees with the expected release.
+    /// Initial connections and reconnects both get one repair and a new handshake.
     #[cfg(not(target_family = "wasm"))]
     async fn run_connect_and_handshake(
         attempt: ConnectionAttempt,
@@ -2260,7 +2256,7 @@ impl RemoteServerManager {
             )
         };
         let result = connect().await;
-        let Err(ConnectAndHandshakeError::ReleaseMismatch { expected, reported }) = result else {
+        let Err(ConnectAndHandshakeError::IncompatibleHelper(reason)) = result else {
             return result;
         };
 
@@ -2283,12 +2279,16 @@ impl RemoteServerManager {
                 "Wormhole session closed before the update"
             )));
         }
-        log::info!("Updating Wormhole for {session_id:?} from reported release {reported:?} to {expected:?}");
-        transport.install_binary().await.result.map_err(|e| {
-            ConnectAndHandshakeError::Initialize(anyhow::anyhow!(
-                "Could not install Wormhole for {expected}: {e}"
-            ))
-        })?;
+        log::warn!("Replacing incompatible Wormhole helper for {session_id:?}: {reason}");
+        transport
+            .install_binary(InstallMode::ReplaceIncompatible)
+            .await
+            .result
+            .map_err(|e| {
+                ConnectAndHandshakeError::IncompatibleHelper(format!(
+                    "{reason}. Galaxy could not reinstall Wormhole: {e}"
+                ))
+            })?;
         if !set_stage(RemoteServerSetupState::Initializing)
             .await
             .unwrap_or(false)
@@ -2297,7 +2297,14 @@ impl RemoteServerManager {
                 "Wormhole session closed during the update"
             )));
         }
-        connect().await
+        match connect().await {
+            Err(ConnectAndHandshakeError::IncompatibleHelper(reason)) => {
+                Err(ConnectAndHandshakeError::IncompatibleHelper(format!(
+                    "{reason} after reinstalling Wormhole. Update the Galaxy desktop build or its configured helper bundle."
+                )))
+            }
+            result => result,
+        }
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -2371,17 +2378,25 @@ impl RemoteServerManager {
             .map_err(|e| ConnectAndHandshakeError::Initialize(anyhow::anyhow!("{e:#}")))?;
 
         // Bundled helpers are built independently of Galaxy and can legitimately
-        // report an empty or older desktop tag. Their exact bytes and daemon
-        // namespace were selected by the transport before this handshake.
-        if version_check == ServerVersionCheck::ReleaseTag {
-            if let Some(expected) = ChannelState::app_version() {
-                if resp.server_version != expected {
-                    return Err(ConnectAndHandshakeError::ReleaseMismatch {
-                        expected,
-                        reported: resp.server_version,
-                    });
+        // report an empty or older desktop tag. Check the running daemon's capability
+        // before publishing the connection to the host request pool.
+        match version_check {
+            ServerVersionCheck::BundledDigest if !resp.supports_background_jobs => {
+                return Err(ConnectAndHandshakeError::IncompatibleHelper(
+                    "The remote Wormhole helper lacks background job support".to_owned(),
+                ));
+            }
+            ServerVersionCheck::ReleaseTag => {
+                if let Some(expected) = ChannelState::app_version() {
+                    if resp.server_version != expected {
+                        return Err(ConnectAndHandshakeError::IncompatibleHelper(format!(
+                            "Wormhole reported release {:?}, but this Galaxy build requires {expected:?}",
+                            resp.server_version
+                        )));
+                    }
                 }
             }
+            ServerVersionCheck::BundledDigest => {}
         }
 
         log::info!(
@@ -4070,7 +4085,7 @@ impl RemoteServerManager {
                                 }
                                 me.handle_reconnect_failure(
                                     session_id,
-                                    !matches!(e, ConnectAndHandshakeError::ReleaseMismatch { .. }),
+                                    !matches!(e, ConnectAndHandshakeError::IncompatibleHelper(_)),
                                     ReconnectParams {
                                         attempt,
                                         host_id,

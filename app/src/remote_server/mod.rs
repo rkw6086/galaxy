@@ -51,6 +51,17 @@ fn current_codebase_index_limits(
 /// Run the `remote-server-proxy` subcommand.
 #[cfg(unix)]
 pub fn run_proxy(identity_key: String) -> anyhow::Result<()> {
+    // A repaired Linux installation replaces the executable by rename. Give the
+    // new file its own daemon so the retry cannot attach to the old process, and
+    // existing connections can finish without sharing its socket or database.
+    #[cfg(target_os = "linux")]
+    let identity_key = if identity_key.starts_with("wormhole-") {
+        use std::os::unix::fs::MetadataExt;
+        let executable = std::fs::metadata("/proc/self/exe")?;
+        format!("{identity_key}-{}-{}", executable.dev(), executable.ino())
+    } else {
+        identity_key
+    };
     unix::proxy::run(&identity_key)
 }
 

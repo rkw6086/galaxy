@@ -7,10 +7,12 @@
 #   resources/wormhole-helpers/
 #   ├── linux-x86_64/
 #   │   ├── galaxy-wormhole.tar.gz
-#   │   └── galaxy-wormhole.version
+#   │   ├── galaxy-wormhole.version
+#   │   └── galaxy-wormhole.protocol
 #   └── linux-aarch64/
 #       ├── galaxy-wormhole.tar.gz
-#       └── galaxy-wormhole.version
+#       ├── galaxy-wormhole.version
+#       └── galaxy-wormhole.protocol
 
 set -euo pipefail
 
@@ -75,6 +77,9 @@ hash_file() {
   fi
 }
 
+protocol="$WORKSPACE_ROOT/crates/remote_server/proto/remote_server.proto"
+protocol_hash="$(tr -d '\r' < "$protocol" | hash_file /dev/stdin)"
+
 for target in "${TARGETS[@]}"; do
   source "$SCRIPT_DIR/linux/configure_musl_toolchain" "$target"
   if ! rustup target list --installed | grep -qx "$target"; then
@@ -87,7 +92,10 @@ for target in "${TARGETS[@]}"; do
   esac
 
   echo "Building Wormhole helper for linux-$arch"
-  cargo build \
+  # A host pkg-config override can otherwise select desktop libraries for a
+  # static musl target. Build these two native dependencies from their crates.
+  FREETYPE2_NO_PKG_CONFIG=1 LZMA_API_STATIC=1 cargo build \
+    --locked \
     --manifest-path "$WORKSPACE_ROOT/Cargo.toml" \
     -p galaxy \
     --bin galaxy-oss \
@@ -121,6 +129,7 @@ for target in "${TARGETS[@]}"; do
   tar -czf "$artifact_dir/galaxy-wormhole.tar.gz" -C "$staging_dir" \
     galaxy-ai-oss resources wormhole-version
   printf '%s\n' "$helper_version" > "$artifact_dir/galaxy-wormhole.version"
+  printf '%s %s\n' "$protocol_hash" "$helper_version" > "$artifact_dir/galaxy-wormhole.protocol"
 
   rm -rf "$staging_dir"
   trap - EXIT

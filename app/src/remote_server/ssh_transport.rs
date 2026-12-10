@@ -16,7 +16,8 @@ use remote_server::manager::RemoteServerExitStatus;
 use remote_server::setup::{parse_uname_output, PreinstallCheckResult, RemotePlatform};
 use remote_server::ssh::ssh_args;
 use remote_server::transport::{
-    Connection, ControlPath, Error, InstallOutcome, RemoteTransport, ServerVersionCheck,
+    Connection, ControlPath, Error, InstallMode, InstallOutcome, RemoteTransport,
+    ServerVersionCheck,
 };
 use tokio::sync::OnceCell;
 use warpui::r#async::executor;
@@ -236,11 +237,16 @@ impl RemoteTransport for SshTransport {
         })
     }
 
-    fn install_binary(&self) -> Pin<Box<dyn Future<Output = InstallOutcome> + Send>> {
+    fn install_binary(
+        &self,
+        mode: InstallMode,
+    ) -> Pin<Box<dyn Future<Output = InstallOutcome> + Send>> {
         let transport = self.clone();
         Box::pin(async move {
             match transport.bundled_helper().await {
-                Ok(helper) => installation::install_binary(&transport.socket_path, helper).await,
+                Ok(helper) => {
+                    installation::install_binary(&transport.socket_path, helper, mode).await
+                }
                 Err(error) => InstallOutcome {
                     source: None,
                     result: Err(error),
@@ -261,7 +267,9 @@ impl RemoteTransport for SshTransport {
             let version_check = if let Some(helper) = helper {
                 if !helper.is_installed(&socket_path, true).await? {
                     log::info!("Restoring Wormhole helper at {}", helper.binary_path());
-                    helper.install(&socket_path).await?;
+                    helper
+                        .install(&socket_path, InstallMode::EnsureInstalled)
+                        .await?;
                     anyhow::ensure!(
                         helper.is_installed(&socket_path, true).await?,
                         "Wormhole helper still differs from {} after installation",

@@ -167,6 +167,13 @@ pub enum ServerVersionCheck {
     BundledDigest,
 }
 
+/// A failed handshake requires a fresh executable even if its on-disk hash matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallMode {
+    EnsureInstalled,
+    ReplaceIncompatible,
+}
+
 /// A successful return from [`RemoteTransport::connect`].
 ///
 /// Bundles the live [`RemoteServerClient`] and its [`ClientEvent`]
@@ -276,7 +283,10 @@ pub trait RemoteTransport: Send + Sync + std::fmt::Debug {
     ///
     /// Returns an [`InstallOutcome`] containing the install result and
     /// the [`InstallSource`] that was attempted (if known).
-    fn install_binary(&self) -> Pin<Box<dyn Future<Output = InstallOutcome> + Send>>;
+    fn install_binary(
+        &self,
+        mode: InstallMode,
+    ) -> Pin<Box<dyn Future<Output = InstallOutcome> + Send>>;
 
     /// Establish a new connection to the remote server.
     ///

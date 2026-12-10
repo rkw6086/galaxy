@@ -18,25 +18,38 @@ helper_matches() {
     [ "${actual%% *}" = "$expected" ]
 }
 
-# Shipped helpers read skills from a shared path. Create the link only after
-# the target slot exists, including when a previous install stopped between
-# publishing the slot and linking its resources.
+# Older helpers read skills from a shared path. The new helper reads its own
+# resources beside the executable, so a stale legacy link cannot block it.
 ensure_legacy_resources() {
-    local resources="$1" legacy_root="$2" legacy="$2/bundled_resources" attempt
-    [ -d "$legacy" ] && return 0
-    if [ ! -e "$legacy" ] && [ ! -L "$legacy" ]; then
-        (umask 077; mkdir -p "$legacy_root") || return 2
-        ln -sT "$resources" "$legacy" || [ -d "$legacy" ] || [ -L "$legacy" ] || return 2
-    fi
-    if [ -L "$legacy" ] && [ ! -d "$legacy" ]; then
-        # Allow a concurrently created link's target to appear. Never replace
-        # the link: an existing helper may be using that location.
-        for attempt in 1 2 3; do
-            sleep 1
-            [ -d "$legacy" ] && return 0
-        done
-    fi
-    [ -d "$legacy" ] && return 0
-    echo "Wormhole cannot access its bundled resources directory at $legacy" >&2
-    return 2
+    local resources="$1" legacy_root="$2" legacy="$2/bundled_resources"
+    [ -e "$legacy" ] || [ -L "$legacy" ] || (
+        umask 077
+        mkdir -p "$legacy_root" && ln -sT "$resources" "$legacy"
+    ) || :
+}
+
+# These two shipped helpers predate background jobs. Retire only verified,
+# idle copies, including the original flat install. Keep shared resources,
+# daemon data, manual installs and versions used by other Galaxy clients.
+retire_obsolete_helper() {
+    local dir="$1" binary="$1/$2" obsolete="$3" process
+    [ ! -L "$dir" ] && [ -d /proc/self ] || return 0
+    helper_matches "$binary" "$binary.wormhole-version" "$obsolete" marker || return 0
+    for process in /proc/[0-9]*/exe; do
+        [ "$process" -ef "$binary" ] && return 0
+    done
+    helper_matches "$binary" "$binary.wormhole-version" "$obsolete" full || return 0
+    rm -f "$binary" "$binary.wormhole-version"
+}
+retire_obsolete_helpers() {
+    local root="$1" name="$2" version="$3" obsolete
+    [ ! -L "$root" ] && [ ! -L "$root/versions" ] || return 0
+    for obsolete in \
+        1cae6bc96e9b8f3274740cc3e46987e504cf3d3b47caec9fb640affb7f4f026b \
+        9d0e0d89eccc6a742e0973bebedede45247b790dc0480976cdc3ab4d285ae4ed
+    do
+        [ "$obsolete" != "$version" ] || continue
+        retire_obsolete_helper "$root/versions/$obsolete" "$name" "$obsolete" || :
+        retire_obsolete_helper "$root" "$name" "$obsolete" || :
+    done
 }

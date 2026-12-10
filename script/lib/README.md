@@ -8,20 +8,22 @@ The shared builder keeps the existing optimized release profile, binary, and
 `release_bundle,extern_plist` features. It does not run `cargo clean`.
 
 Both commands also copy the existing Linux x86_64 and aarch64 Wormhole helper
-archives and version markers from `resources/wormhole-helpers` into
+archives, version markers, and protocol fingerprints from `resources/wormhole-helpers` into
 `Galaxy.app/Contents/Resources/wormhole-helpers`. These are prebuilt artifacts;
-install/deploy never compile Wormhole. Both architecture pairs are required,
+install/deploy never compile Wormhole. Both architectures are required,
 and missing files, invalid gzip headers, or malformed SHA-256 version markers
 stop packaging with the exact source location. `GALAXY_WORMHOLE_HELPERS_DIR`
 can select a complete prebuilt helper directory, matching the resource-preparer
 override. Refresh the artifacts separately with `script/build_wormhole_helpers`
-when their source changes.
+when their source changes. Each `.protocol` file binds the remote protocol schema
+to the helper executable digest. After changing `remote_server.proto`, rebuild
+and commit both archives and their markers before packaging Galaxy.
 
 After pulling, it compares the source commit, build command, toolchain/SDK,
 architecture, environment, and Cargo configuration with the last successful
 build. An exact match with an intact cached app skips Cargo and bundling.
 The cache recipe rejects older snapshots that did not include Wormhole, and
-both cached apps and private copies are checked for the required helper pairs.
+both cached apps and private copies are checked for the required helper files.
 Archive SHA-256 values are streamed from the source and compared after staging,
 cache reuse, and private copying, so matching sizes and version markers cannot
 hide changed archive bytes. A successful Cargo command must also produce the

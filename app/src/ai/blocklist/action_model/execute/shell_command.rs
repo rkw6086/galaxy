@@ -401,7 +401,7 @@ impl ShellCommandExecutor {
                 if !client.supports_background_jobs() {
                     return background_launch_error(
                         command,
-                        "Update Galaxy on the remote host to run agent background jobs".to_owned(),
+                        "The connected Wormhole helper cannot run background jobs. Update Galaxy on this computer and open a new SSH connection to install the matching helper.".to_owned(),
                     );
                 }
                 let transport = Arc::new(
