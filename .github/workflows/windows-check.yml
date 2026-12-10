@@ -83,7 +83,7 @@ jobs:
           });
           if (!response.ok) throw new Error('Cannot inspect the exact Windows validation run.');
           const { identity, timestamp } = prepareReleaseIdentity(await response.json(), env, sha, { workflow: '.github/workflows/windows-check.yml' });
-          fs.appendFileSync(env.GITHUB_ENV, `GALAXY_RELEASE_VERSION=${version}\nGALAXY_RELEASE_SHA=${sha}\nGALAXY_BUILD_CHANNEL=nightly\nGALAXY_NIGHTLY_ID=${sha}_${env.GALAXY_JOB_ID}\nGALAXY_ARTIFACT_IDENTITY=${identity}\nGALAXY_RELEASE_TIMESTAMP=${timestamp}\n`);
+          fs.appendFileSync(env.GITHUB_ENV, `GALAXY_RELEASE_VERSION=${version}\nGALAXY_RELEASE_SHA=${sha}\nGALAXY_BUILD_CHANNEL=beta\nGALAXY_BETA_ID=${sha}_${env.GALAXY_JOB_ID}\nGALAXY_ARTIFACT_IDENTITY=${identity}\nGALAXY_RELEASE_TIMESTAMP=${timestamp}\n`);
           console.log(`Validate unsigned Windows packaging for Galaxy ${version}, source ${sha}.`);
           '@
           $validation | & node --input-type=module -

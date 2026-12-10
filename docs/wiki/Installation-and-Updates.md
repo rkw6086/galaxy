@@ -7,11 +7,13 @@ Use the official installers attached to [Galaxy GitHub Releases](https://github.
 | Track | Download page | About shows | Updates follow |
 | --- | --- | --- | --- |
 | Stable | [Latest stable release](https://github.com/rkw6086/galaxy/releases/latest) | Release version | Published stable tags |
-| Nightly | [Rolling Nightly](https://github.com/rkw6086/galaxy/releases/tag/nightly) | Source commit | Rolling Nightly |
+| Beta | [Rolling Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) | Source commit | Rolling Beta |
 
-A Nightly is built from `master` at 4:00 a.m. America/Chicago each day, including when the source is unchanged. It can also be triggered manually. GitHub may delay scheduled starts. One rolling Nightly keeps the newest complete download set; tagged releases retain their history.
+Each push to GitHub's `master` queues a Beta build of the last commit in that push. Maintainers can also start one manually. The rolling Beta page keeps the newest complete set of downloads. Tagged releases retain their history.
 
-Nightly filenames include the Chicago date, time, and workflow sequence. For example, `Galaxy_Nightly_11202026_040000_CT_r8-1_aarch64.dmg` identifies a particular build rather than only a version number.
+**Moving from Nightly?** [Download and install Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) once. Existing Nightly installations look for the retired Nightly release. After switching, Galaxy checks Beta automatically.
+
+Beta filenames include the Chicago date, time, and workflow sequence. For example, `Galaxy_Beta_11202026_040000_CT_r8-1_aarch64.dmg` identifies a particular build rather than only a version number.
 
 ## Choose your package
 
@@ -40,7 +42,7 @@ Download the `.deb`, then install that exact local file with APT. For example, f
 sudo apt install ./Galaxy_4.0.0_amd64.deb
 ```
 
-Replace the example filename with the file you actually downloaded. Nightly filenames contain a longer date/time identity. APT can resolve the package's declared dependencies and may request administrator authentication.
+Replace the example filename with the file you actually downloaded. Beta filenames contain a longer date/time identity. APT can resolve the package's declared dependencies and may request administrator authentication.
 
 The package is named `galaxy-oss`. It installs the executable under `/opt/galaxy/galaxy-oss/`, exposes a command through `/usr/bin/galaxy-oss`, and installs a desktop entry in `/usr/share/applications`. Look for Galaxy in the application launcher after installation. The Galaxy package does not add a Warp APT repository or signing key.
 
@@ -60,7 +62,7 @@ The current Windows installer is unsigned. Apple signing credentials only sign t
 
 ## Verify a manual download
 
-Each release includes a checksum manifest. Stable releases use `SHA256SUMS`; the Nightly manifest has its full build identity in the name. Find the entry for your exact downloaded filename and compare its SHA-256 with the file on your computer.
+Each release includes a checksum manifest. Stable releases use `SHA256SUMS`; the Beta manifest has its full build identity in the name. Find the entry for your exact downloaded filename and compare its SHA-256 with the file on your computer.
 
 Examples, with the filename replaced as appropriate:
 
@@ -83,7 +85,7 @@ The complete checksum manifest covers multiple platforms and the update metadata
 
 Official builds show a dialog when an update is available. It shows download progress and release notes, then offers installation once the package is verified. Choose **Later** to keep working while the download continues. Reopen it under **Settings → About → View update details**, or select **Check for updates** to check manually.
 
-The app authenticates a signed Ed25519 update manifest, then checks the selected payload's name, size, and SHA-256 before installation. Nightly and older Beta builds follow the rolling Nightly and offer an update when its source commit differs from the installed one. Tagged builds offer only a strictly higher stable version. Install the desired track manually to change tracks.
+The app authenticates a signed Ed25519 update manifest, then checks the selected payload's name, size, and SHA-256 before installation. Beta offers an update when the published commit differs from the installed commit. Rebuilding the same commit does not trigger an alert. Tagged builds offer only a strictly higher stable version. Install the desired track manually to change tracks.
 
 Platform behavior differs:
 

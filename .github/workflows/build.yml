@@ -4,17 +4,15 @@ on:
   pull_request:
     branches: [master]
   push:
+    branches: [master]
     tags: ['[0-9]*.[0-9]*.[0-9]*']
-  schedule:
-    - cron: '0 4 * * *'
-      timezone: America/Chicago
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # Nightly and stable publication share one queue; PR builds have their own.
+  # Beta and stable publication share one queue; PR builds have their own.
   group: galaxy-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publication' }}
   queue: max
   cancel-in-progress: false
@@ -33,7 +31,7 @@ jobs:
   prepare-publication:
     if: >-
       github.repository == 'rkw6086/galaxy' &&
-      (((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master') ||
+      (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' && !github.event.deleted) ||
        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && !github.event.deleted))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -46,25 +44,26 @@ jobs:
       channel: ${{ steps.prepare.outputs.channel }}
       version: ${{ steps.prepare.outputs.version }}
       sha: ${{ steps.prepare.outputs.sha }}
-      nightly_id: ${{ steps.prepare.outputs.nightly_id }}
+      beta_id: ${{ steps.prepare.outputs.beta_id }}
       artifact_identity: ${{ steps.prepare.outputs.artifact_identity }}
       release_timestamp: ${{ steps.prepare.outputs.release_timestamp }}
-      previous_nightly_sha: ${{ steps.prepare.outputs.previous_nightly_sha }}
-      previous_nightly_build: ${{ steps.prepare.outputs.previous_nightly_build }}
-      previous_nightly_release_id: ${{ steps.prepare.outputs.previous_nightly_release_id }}
-      previous_nightly_ref: ${{ steps.prepare.outputs.previous_nightly_ref }}
-      previous_nightly_pending: ${{ steps.prepare.outputs.previous_nightly_pending }}
+      previous_beta_sha: ${{ steps.prepare.outputs.previous_beta_sha }}
+      previous_beta_build: ${{ steps.prepare.outputs.previous_beta_build }}
+      previous_beta_release_id: ${{ steps.prepare.outputs.previous_beta_release_id }}
+      previous_beta_ref: ${{ steps.prepare.outputs.previous_beta_ref }}
+      previous_beta_pending: ${{ steps.prepare.outputs.previous_beta_pending }}
     steps:
       - name: Check out source and immutable tag history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.17.0'
-      - name: Validate source, channel, and changes since the previous Nightly
+      - name: Validate source, channel, and changes since the previous Beta
         id: prepare
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -122,14 +121,14 @@ jobs:
       channel: ${{ needs['prepare-publication'].outputs.channel || needs['prepare-pr'].outputs.channel }}
       version: ${{ needs['prepare-publication'].outputs.version || needs['prepare-pr'].outputs.version }}
       sha: ${{ needs['prepare-publication'].outputs.sha || needs['prepare-pr'].outputs.sha }}
-      nightly_id: ${{ needs['prepare-publication'].outputs.nightly_id }}
+      beta_id: ${{ needs['prepare-publication'].outputs.beta_id }}
       artifact_identity: ${{ needs['prepare-publication'].outputs.artifact_identity || needs['prepare-pr'].outputs.artifact_identity }}
       release_timestamp: ${{ needs['prepare-publication'].outputs.release_timestamp }}
-      previous_nightly_sha: ${{ needs['prepare-publication'].outputs.previous_nightly_sha }}
-      previous_nightly_build: ${{ needs['prepare-publication'].outputs.previous_nightly_build }}
-      previous_nightly_release_id: ${{ needs['prepare-publication'].outputs.previous_nightly_release_id }}
-      previous_nightly_ref: ${{ needs['prepare-publication'].outputs.previous_nightly_ref }}
-      previous_nightly_pending: ${{ needs['prepare-publication'].outputs.previous_nightly_pending }}
+      previous_beta_sha: ${{ needs['prepare-publication'].outputs.previous_beta_sha }}
+      previous_beta_build: ${{ needs['prepare-publication'].outputs.previous_beta_build }}
+      previous_beta_release_id: ${{ needs['prepare-publication'].outputs.previous_beta_release_id }}
+      previous_beta_ref: ${{ needs['prepare-publication'].outputs.previous_beta_ref }}
+      previous_beta_pending: ${{ needs['prepare-publication'].outputs.previous_beta_pending }}
     steps:
       - name: Forward the successful preparation without checking out source
         run: echo 'Validated build inputs are ready.'
@@ -143,7 +142,7 @@ jobs:
       GALAXY_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       GALAXY_RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
       GALAXY_BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
-      GALAXY_NIGHTLY_ID: ${{ needs.prepare.outputs.nightly_id }}
+      GALAXY_BETA_ID: ${{ needs.prepare.outputs.beta_id }}
       GALAXY_ARTIFACT_IDENTITY: ${{ needs.prepare.outputs.artifact_identity }}
       GALAXY_RELEASE_TIMESTAMP: ${{ needs.prepare.outputs.release_timestamp }}
     steps:
@@ -185,7 +184,7 @@ jobs:
           ${{ success() && steps.finish_cache.outcome == 'success' &&
               steps.build_cache.outputs.cache-hit != 'true' &&
               github.repository == 'rkw6086/galaxy' && github.ref == 'refs/heads/master' &&
-              (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
         timeout-minutes: 10
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -238,7 +237,7 @@ jobs:
       GALAXY_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       GALAXY_RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
       GALAXY_BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
-      GALAXY_NIGHTLY_ID: ${{ needs.prepare.outputs.nightly_id }}
+      GALAXY_BETA_ID: ${{ needs.prepare.outputs.beta_id }}
       GALAXY_ARTIFACT_IDENTITY: ${{ needs.prepare.outputs.artifact_identity }}
       GALAXY_RELEASE_TIMESTAMP: ${{ needs.prepare.outputs.release_timestamp }}
     steps:
@@ -283,7 +282,7 @@ jobs:
           ${{ success() && steps.finish_cache.outcome == 'success' &&
               steps.build_cache.outputs.cache-hit != 'true' &&
               github.repository == 'rkw6086/galaxy' && github.ref == 'refs/heads/master' &&
-              (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
         timeout-minutes: 10
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -313,7 +312,7 @@ jobs:
       GALAXY_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       GALAXY_RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
       GALAXY_BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
-      GALAXY_NIGHTLY_ID: ${{ needs.prepare.outputs.nightly_id }}
+      GALAXY_BETA_ID: ${{ needs.prepare.outputs.beta_id }}
       GALAXY_ARTIFACT_IDENTITY: ${{ needs.prepare.outputs.artifact_identity }}
       GALAXY_RELEASE_TIMESTAMP: ${{ needs.prepare.outputs.release_timestamp }}
     defaults:
@@ -355,7 +354,7 @@ jobs:
           ${{ success() && steps.finish_cache.outcome == 'success' &&
               steps.build_cache.outputs.cache-hit != 'true' &&
               github.repository == 'rkw6086/galaxy' && github.ref == 'refs/heads/master' &&
-              (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
         timeout-minutes: 10
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -391,14 +390,14 @@ jobs:
       GALAXY_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       GALAXY_RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
       GALAXY_BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
-      GALAXY_NIGHTLY_ID: ${{ needs.prepare.outputs.nightly_id }}
+      GALAXY_BETA_ID: ${{ needs.prepare.outputs.beta_id }}
       GALAXY_ARTIFACT_IDENTITY: ${{ needs.prepare.outputs.artifact_identity }}
       GALAXY_RELEASE_TIMESTAMP: ${{ needs.prepare.outputs.release_timestamp }}
-      GALAXY_PREVIOUS_NIGHTLY_SHA: ${{ needs.prepare.outputs.previous_nightly_sha }}
-      GALAXY_PREVIOUS_NIGHTLY_BUILD: ${{ needs.prepare.outputs.previous_nightly_build }}
-      GALAXY_PREVIOUS_NIGHTLY_RELEASE_ID: ${{ needs.prepare.outputs.previous_nightly_release_id }}
-      GALAXY_PREVIOUS_NIGHTLY_REF: ${{ needs.prepare.outputs.previous_nightly_ref }}
-      GALAXY_PREVIOUS_NIGHTLY_PENDING: ${{ needs.prepare.outputs.previous_nightly_pending }}
+      GALAXY_PREVIOUS_BETA_SHA: ${{ needs.prepare.outputs.previous_beta_sha }}
+      GALAXY_PREVIOUS_BETA_BUILD: ${{ needs.prepare.outputs.previous_beta_build }}
+      GALAXY_PREVIOUS_BETA_RELEASE_ID: ${{ needs.prepare.outputs.previous_beta_release_id }}
+      GALAXY_PREVIOUS_BETA_REF: ${{ needs.prepare.outputs.previous_beta_ref }}
+      GALAXY_PREVIOUS_BETA_PENDING: ${{ needs.prepare.outputs.previous_beta_pending }}
     steps:
       - name: Set job-owned publication directories
         shell: bash
@@ -453,7 +452,7 @@ jobs:
                           raise ValueError(f"Invalid release file: {name}")
                       with bundle.open(entry) as source, (destination / name).open("xb") as output:
                           shutil.copyfileobj(source, output, length=1024 * 1024)
-      - name: Publish verified downloads and update only rolling Nightly assets
+      - name: Publish verified downloads and update only rolling Beta assets
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GALAXY_UPDATE_SIGNING_KEY: ${{ secrets.GALAXY_UPDATE_SIGNING_KEY }}

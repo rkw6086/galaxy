@@ -15,7 +15,7 @@ This wiki documents Galaxy's behavior. Inherited links to Warp documentation do 
 
 | Topic | What it covers |
 | --- | --- |
-| [Installation and updates](https://github.com/rkw6086/galaxy/wiki/Installation-and-Updates) | Packages, application launchers, stable/Nightly tracks, verification, and automatic updates |
+| [Installation and updates](https://github.com/rkw6086/galaxy/wiki/Installation-and-Updates) | Packages, application launchers, stable/Beta tracks, verification, and automatic updates |
 | [Terminal and workspace](https://github.com/rkw6086/galaxy/wiki/Terminal-and-Workspace) | Commands, tabs/panes, shortcuts, appearance, and launch configurations |
 | [Providers and models](https://github.com/rkw6086/galaxy/wiki/Providers-and-Models) | OpenAI, LiteLLM, ChatGPT subscription, Anthropic, Bedrock, ACP, model discovery, and context budgets |
 | [Profiles, permissions, and tools](https://github.com/rkw6086/galaxy/wiki/Profiles-Permissions-and-Tools) | Action approval, provider restrictions, MCP, rules, plans, and background commands |
@@ -37,6 +37,6 @@ Local Docker Sandbox is an unfinished prototype. Its presence in a menu does not
 - [Official downloads](https://github.com/rkw6086/galaxy/releases)
 - [Report an ordinary bug](https://github.com/rkw6086/galaxy/issues)
 
-For a bug report, include the exact version or Nightly commit from About, your operating system and architecture, reproduction steps, expected and actual behavior, and sanitized diagnostics. The [support and security note](https://github.com/rkw6086/galaxy/wiki/Troubleshooting#reporting-a-problem) explains the current private-reporting gap; do not send Galaxy security reports to inherited Warp contacts.
+For a bug report, include the exact version or Beta commit from About, your operating system and architecture, reproduction steps, expected and actual behavior, and sanitized diagnostics. The [support and security note](https://github.com/rkw6086/galaxy/wiki/Troubleshooting#reporting-a-problem) explains the current private-reporting gap; do not send Galaxy security reports to inherited Warp contacts.
 
 Documentation baseline: [source `600d7970c`](https://github.com/rkw6086/galaxy/commit/600d7970c55e6f388ea61ab6d9f95fc8e33cd2ca). Code inspection establishes implementation details; platform installers and UI behavior still require separate runtime verification. Check the release notes and About page for the build you are using.

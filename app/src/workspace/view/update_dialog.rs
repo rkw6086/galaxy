@@ -75,8 +75,8 @@ impl View for UpdateDialog {
         let mut body = Flex::column().with_spacing(12.);
         if let Some(version) = state.dialog_version() {
             let label = match &version.galaxy_update {
-                Some(update) if update.channel == "nightly" => {
-                    format!("Galaxy Nightly · {:.8}", update.source_commit)
+                Some(update) if update.channel == "beta" => {
+                    format!("Galaxy Beta · {:.8}", update.source_commit)
                 }
                 _ => format!("Galaxy {}", version.version),
             };

@@ -463,8 +463,7 @@ impl AutoupdateState {
             .and_then(|v| v.galaxy_update.as_ref())
             .is_some_and(|previous| {
                 previous.tag == update.tag
-                    && (update.channel != "nightly"
-                        || previous.source_commit == update.source_commit)
+                    && (update.channel != "beta" || previous.source_commit == update.source_commit)
             });
         self.dialog_version = Some(version.clone());
         if !already_offered || request == RequestType::ManualCheck {
@@ -1059,7 +1058,7 @@ pub fn update_version_label(version: &VersionInfo) -> String {
     version
         .galaxy_update
         .as_ref()
-        .filter(|update| update.channel == "nightly")
+        .filter(|update| update.channel == "beta")
         .map(|update| update.artifact_identity.replace('_', " "))
         .unwrap_or_else(|| version.version.clone())
 }

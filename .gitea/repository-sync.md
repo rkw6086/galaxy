@@ -33,15 +33,15 @@ tags before retirement. The performance work is also retained under
 
 Repository collaborators on either peer can change the primary source through
 sync. Fork pull requests remain proposals until merged. Gitea job-token imports
-do not start other push workflows; scheduled sync and GitHub Nightly builds still
-use current `master`.
+do not start other Gitea push workflows. Scheduled sync still runs, and each
+push to GitHub `master` queues a Beta build.
 
 ## Tags, large files and automation
 
 Immutable version tags are created on Gitea and copied outward. Existing mismatched
 tags are reported and never replaced. Tags found only on a peer are not imported,
-so Samsung's legacy and archive tags remain there. Rolling `nightly`, legacy
-`beta`, and temporary staging tags are excluded; each release service owns them.
+so Samsung's legacy and archive tags remain there. Rolling `beta`, legacy
+`nightly`, and temporary staging tags are excluded; each release service owns them.
 
 Before publishing a changed ref, the job fetches all reachable Git LFS objects
 from its source and uploads them to the destination. A clean merge fetches from

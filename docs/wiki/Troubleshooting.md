@@ -1,15 +1,15 @@
 # Troubleshooting
 
-Start by recording the exact Galaxy version or Nightly commit from **Settings → About**, your OS/version/architecture, and the smallest sequence that reproduces the problem. A provider/model name alone is often insufficient when several connections or profiles are configured.
+Start by recording the exact Galaxy version or Beta commit from **Settings → About**, your OS/version/architecture, and the smallest sequence that reproduces the problem. A provider/model name alone is often insufficient when several connections or profiles are configured.
 
 ## Install or update problems
 
 - Confirm the package matches your architecture. Current official packages are Mac ARM, Linux x64, and Windows x64.
-- Use the release's exact installer filename and checksum entry. A Nightly filename identifies one build; a newer rolling Nightly may replace its previous assets.
+- Use the release's exact installer filename and checksum entry. A Beta filename identifies one build; a newer rolling Beta may replace its previous assets.
 - Keep the portable Linux executable and its `resources` directory together. A portable archive does not install an application-list entry.
 - For Debian/Ubuntu, install the downloaded `.deb` with APT to resolve declared dependencies and register the desktop launcher.
 - The current Windows installer is unsigned. Mac signing does not supply a Windows publisher certificate.
-- Stable builds follow stable updates; Nightly/older Beta builds follow Nightly. Local builds and old versions without updater support may require a manual official installation.
+- Stable builds follow stable updates. Beta builds follow Beta. If you still use Nightly, [install Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) once to resume updates. Local builds and old versions without updater support may require a manual official installation.
 - Linux automatic package updates need the canonical packaged installation, `galaxy-oss` package registration, `apt-get`, `pkexec`, and a functioning desktop authorization agent. A password is handled by the OS, not read by Galaxy. If that path is unavailable, use the offered download/manual-install path.
 
 See [Installation and updates](https://github.com/rkw6086/galaxy/wiki/Installation-and-Updates) for the normal procedure. Do not remove quarantine or security checks merely because an installer failed; first identify whether you have the current official package and its exact error.
@@ -91,7 +91,7 @@ Inherited hosted billing, account/team, sharing, and cloud-trigger screens are a
 
 Use [Galaxy GitHub Issues](https://github.com/rkw6086/galaxy/issues) for ordinary bugs. Include:
 
-- Version/Nightly commit and OS/architecture.
+- Version/Beta commit and OS/architecture.
 - Reproduction steps, expected result, and actual result.
 - Whether it occurs in a normal tab, split, restored session, remote session, or Docker prototype.
 - Provider connection name/model ID and active profile when relevant.

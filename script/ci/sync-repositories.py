@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reconcile Galaxy between Gitea and one configured repository peer.
 
-Gitea owns release tags. Mutable Nightly and legacy Beta aliases stay local to
+Gitea owns release tags. Mutable Beta and legacy Nightly aliases stay local to
 their service and are never mirrored between repositories.
 Clean divergent histories receive a merge commit, with Gitea as its first parent,
 published to Gitea before the selected peer. Conflicts and unrelated histories are preserved

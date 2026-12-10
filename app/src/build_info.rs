@@ -28,7 +28,6 @@ pub(crate) fn source_revision_label() -> String {
 
 pub(crate) fn about_version_label() -> String {
     match build_channel() {
-        "nightly" => format!("Nightly · {}", source_revision_label()),
         "beta" => format!("Beta · {}", source_revision_label()),
         _ => format!("Version {}", env!("CARGO_PKG_VERSION")),
     }

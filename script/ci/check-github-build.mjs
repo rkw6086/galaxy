@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { checkVersions, compareVersions, changelog } from '../release.mjs';
 import { prepareReleaseIdentity } from './release-identity.mjs';
@@ -11,26 +12,44 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const SHA = /^[0-9a-f]{40}$/;
 const BUILD = /^([0-9a-f]{40})_([1-9][0-9]{0,18})-([1-9][0-9]{0,8})$/;
-const NIGHTLY = /<!-- galaxy-nightly:v1 commit=([0-9a-f]{40}) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->/g;
-const NIGHTLY_ASSETS = /<!-- galaxy-nightly-assets:v1 build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) identity=(Nightly_[0-9]{8}_[0-9]{6}_CT_r[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->/g;
-const TRANSITION = /<!-- galaxy-nightly-transition:v1 release=(new|[1-9][0-9]{0,18}) previous=([0-9a-f]{40}|none) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}|none) ref=([0-9a-f]{40}|none) candidate=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->/g;
+const BETA = /<!-- galaxy-beta:v1 commit=([0-9a-f]{40}) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->/g;
+const BETA_ASSETS = /<!-- galaxy-beta-assets:v1 build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) identity=(Beta_[0-9]{8}_[0-9]{6}_CT_r[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->/g;
+const TRANSITION = /<!-- galaxy-beta-transition:v1 release=(new|[1-9][0-9]{0,18}) previous=([0-9a-f]{40}|none) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}|none) ref=([0-9a-f]{40}|none) candidate=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->/g;
 const git = (...args) => execFileSync('git', args, {
   cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 60_000,
   stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
 
-function ownedNightlyPlaceholder(release) {
+async function requireMasterCommit(remote, sha, waitForSync = false) {
+  // The primary polls GitHub every five minutes. A direct GitHub push can
+  // arrive before that sync, so give it one polling cycle before refusing it.
+  const deadline = Date.now() + (waitForSync ? 6 * 60_000 : 0);
+  for (;;) {
+    git('-c', 'credential.helper=', 'fetch', '--no-tags', '--no-recurse-submodules', remote, 'refs/heads/master');
+    try {
+      git('merge-base', '--is-ancestor', sha, 'FETCH_HEAD');
+      return;
+    } catch (error) {
+      if (error.status !== 1) throw error;
+      if (Date.now() >= deadline) throw new Error(`Beta commit is missing from ${remote} master. Refusing to sign.`);
+    }
+    console.log('Waiting for the primary repository to include the pushed commit.');
+    await delay(30_000);
+  }
+}
+
+function ownedBetaPlaceholder(release) {
   // GitHub can temporarily replace an initial draft's absent tag with an
   // internal name. Recover only our bot-authored, explicitly bound initial draft.
   if (!/^untagged-[0-9a-f]{20}$/.test(release.tag_name ?? '') || release.draft !== true
-      || release.name !== 'Nightly' || release.prerelease !== true
+      || release.name !== 'Beta' || release.prerelease !== true
       || release.author?.login !== 'github-actions[bot]' || release.author?.type !== 'Bot'
       || !Number.isSafeInteger(release.id) || release.id <= 0 || typeof release.body !== 'string') return false;
-  const markers = [...release.body.matchAll(NIGHTLY)];
+  const markers = [...release.body.matchAll(BETA)];
   const transitions = [...release.body.matchAll(TRANSITION)];
   if (markers.length !== 1 || transitions.length !== 1
-      || release.body.split('<!-- galaxy-nightly:').length !== 2
-      || release.body.split('<!-- galaxy-nightly-transition:').length !== 2
+      || release.body.split('<!-- galaxy-beta:').length !== 2
+      || release.body.split('<!-- galaxy-beta-transition:').length !== 2
       || release.body.includes('<!-- galaxy-release:')) return false;
   const [, commit, build] = markers[0];
   const [, id, prior, priorBuild, oldRef, candidate] = transitions[0];
@@ -43,23 +62,23 @@ function ownedStablePlaceholder(release, version) {
       || release.draft !== true || release.prerelease !== false || release.name !== `Galaxy ${version}`
       || release.author?.login !== 'github-actions[bot]' || release.author?.type !== 'Bot'
       || !Number.isSafeInteger(release.id) || release.id <= 0 || typeof release.body !== 'string'
-      || release.body.includes('<!-- galaxy-nightly:') || release.body.includes('<!-- galaxy-nightly-transition:')) return false;
+      || release.body.includes('<!-- galaxy-beta:') || release.body.includes('<!-- galaxy-beta-transition:')) return false;
   const markers = [...release.body.matchAll(/<!-- galaxy-release:v1 tag=([0-9.]+) commit=([0-9a-f]{40}) -->/g)];
   return markers.length === 1 && release.body.split('<!-- galaxy-release:').length === 2
     && markers[0][1] === version && release.target_commitish === markers[0][2];
 }
 
-function nightlyState(release, ref) {
-  if ((release.tag_name !== 'nightly' && !ownedNightlyPlaceholder(release)) || release.name !== 'Nightly' || !release.prerelease
-      || !Number.isSafeInteger(release.id) || release.id <= 0) throw new Error('Existing Nightly is not an owned rolling record.');
-  const markers = [...(release.body ?? '').matchAll(NIGHTLY)];
+function betaState(release, ref) {
+  if ((release.tag_name !== 'beta' && !ownedBetaPlaceholder(release)) || release.name !== 'Beta' || !release.prerelease
+      || !Number.isSafeInteger(release.id) || release.id <= 0) throw new Error('Existing Beta is not an owned rolling record.');
+  const markers = [...(release.body ?? '').matchAll(BETA)];
   const transitions = [...(release.body ?? '').matchAll(TRANSITION)];
-  if (markers.length !== 1 || transitions.length > 1 || BUILD.exec(markers[0][2])?.[1] !== markers[0][1]) throw new Error('Nightly build identity is invalid.');
+  if (markers.length !== 1 || transitions.length > 1 || BUILD.exec(markers[0][2])?.[1] !== markers[0][1]) throw new Error('Beta build identity is invalid.');
   const [, commit, build] = markers[0];
-  const assetMarkers = [...(release.body ?? '').matchAll(NIGHTLY_ASSETS)];
-  if (assetMarkers.length > 1 || (release.body ?? '').split('<!-- galaxy-nightly-assets:').length !== assetMarkers.length + 1
-      || (assetMarkers.length && assetMarkers[0][1] !== build)) throw new Error('Nightly artifact identity is invalid.');
-  const identity = assetMarkers.length ? assetMarkers[0][2] : `nightly_${build}`;
+  const assetMarkers = [...(release.body ?? '').matchAll(BETA_ASSETS)];
+  if (assetMarkers.length > 1 || (release.body ?? '').split('<!-- galaxy-beta-assets:').length !== assetMarkers.length + 1
+      || (assetMarkers.length && assetMarkers[0][1] !== build)) throw new Error('Beta artifact identity is invalid.');
+  const identity = assetMarkers.length ? assetMarkers[0][2] : `beta_${build}`;
   if (assetMarkers.length) {
     const expected = `<!-- galaxy-update:v1 manifest=Galaxy_Update_${identity}.json signature=Galaxy_Update_${identity}.sig -->`;
     if (!(release.body ?? '').includes(expected) || (release.body ?? '').split('<!-- galaxy-update:').length !== 2) throw new Error('Signed update binding is missing.');
@@ -69,9 +88,9 @@ function nightlyState(release, ref) {
     const [, id, prior, priorBuild, oldRef, candidate] = transitions[0];
     if (candidate !== build || (prior === 'none') !== (priorBuild === 'none')
         || (priorBuild !== 'none' && BUILD.exec(priorBuild)?.[1] !== prior)
-        || (id !== 'new' && id !== String(release.id))) throw new Error('Nightly transition identity is invalid.');
-    if (id === 'new' && (!release.draft || prior !== 'none' || oldRef !== 'none')) throw new Error('Only an initial Nightly draft may have a new-record marker.');
-    if (![oldRef === 'none' ? null : oldRef, commit].includes(ref)) throw new Error('Nightly ref changed outside its recorded transition.');
+        || (id !== 'new' && id !== String(release.id))) throw new Error('Beta transition identity is invalid.');
+    if (id === 'new' && (!release.draft || prior !== 'none' || oldRef !== 'none')) throw new Error('Only an initial Beta draft may have a new-record marker.');
+    if (![oldRef === 'none' ? null : oldRef, commit].includes(ref)) throw new Error('Beta ref changed outside its recorded transition.');
     if (id !== 'new') {
       const names = new Set([`Galaxy_${identity}_aarch64.dmg`, `Galaxy_${identity}_x86_64-setup.exe`,
         `Galaxy_${identity}_amd64.deb`, `Galaxy_${identity}_linux_x86_64.tar.gz`, `SHA256SUMS_${identity}`]);
@@ -83,10 +102,10 @@ function nightlyState(release, ref) {
         if (names.has(asset.name) && Number.isSafeInteger(asset.size) && asset.size > 0
             && asset.size <= (asset.name.endsWith('.sig') ? 64 : asset.name.endsWith('.json') ? 64 * 1024 : asset.name.startsWith('SHA256SUMS_') ? 8192 : 2 * 1024 ** 3)) names.delete(asset.name);
       }
-      if (names.size) throw new Error('Pending Nightly transition is missing its candidate downloads; existing data was left intact.');
+      if (names.size) throw new Error('Pending Beta transition is missing its candidate downloads; existing data was left intact.');
     }
     if (release.draft) previous = prior === 'none' ? '' : prior;
-  } else if (release.draft || ref !== commit) throw new Error('Nightly record and source ref do not agree.');
+  } else if (release.draft || ref !== commit) throw new Error('Beta record and source ref do not agree.');
   return { commit, build, previous, pending: Boolean(release.draft || transitions.length) };
 }
 
@@ -97,8 +116,8 @@ async function main() {
   const eventName = process.env.GITHUB_EVENT_NAME;
   const ref = process.env.GITHUB_REF;
   let channel;
-  if (eventName === 'pull_request' || (eventName === 'push' && ref === 'refs/heads/master')) channel = 'ci';
-  else if (['schedule', 'workflow_dispatch'].includes(eventName) && ref === 'refs/heads/master') channel = 'nightly';
+  if (eventName === 'pull_request') channel = 'ci';
+  else if (['push', 'workflow_dispatch'].includes(eventName) && ref === 'refs/heads/master' && !event.deleted) channel = 'beta';
   else if (eventName === 'push' && ref?.startsWith('refs/tags/') && !event.deleted && !/^0+$/.test(event.after ?? '')) channel = 'release';
   else throw new Error('Unsupported build event or ref.');
   let version = checkVersions();
@@ -136,7 +155,7 @@ async function main() {
     // The by-tag endpoint excludes unpublished drafts. Authenticated listings
     // include them for the trusted publication job's push-capable token.
     const belongs = (release) => release.tag_name === tag
-      || (tag === 'nightly' ? ownedNightlyPlaceholder(release) : ownedStablePlaceholder(release, tag));
+      || (tag === 'beta' ? ownedBetaPlaceholder(release) : ownedStablePlaceholder(release, tag));
     const matches = (await allReleases()).filter(belongs);
     if (matches.length > 1) throw new Error('Multiple releases claim the requested tag; inspect them before continuing.');
     if (!matches.length) return null;
@@ -158,7 +177,7 @@ async function main() {
     if (object?.type !== 'commit' || !SHA.test(object.sha)) throw new Error('Tag does not identify a bounded commit object.');
     return object.sha;
   };
-  let nightlyId = '';
+  let betaId = '';
   let artifactIdentity = `ci_${sha}`;
   let releaseTimestamp = '';
   let previous = '';
@@ -171,34 +190,44 @@ async function main() {
   if (channel !== 'ci') {
     if (!token || /\s/.test(token)) throw new Error('Missing GitHub workflow token.');
     const workflowRun = await api(`/actions/runs/${process.env.GITHUB_RUN_ID}`);
-    const primaryRef = channel === 'nightly' ? 'refs/heads/master' : ref;
-    const rows = git('-c', 'credential.helper=', 'ls-remote', 'https://git.ryserve.net/public/galaxy.git', primaryRef, `${primaryRef}^{}`)
-      .split('\n').filter(Boolean).map((line) => line.split('\t'));
-    if ((rows.find((row) => row[1] === `${primaryRef}^{}`)?.[0] ?? rows.find((row) => row[1] === primaryRef)?.[0]) !== sha) {
-      throw new Error('Gitea primary differs from this source; wait for repository sync before signing.');
-    }
-    if (channel === 'nightly') {
-      if ((await api('/branches/master')).commit?.sha !== sha || git('rev-parse', 'refs/remotes/origin/master') !== sha) throw new Error('Nightly checkout must match current master.');
+    const primary = 'https://git.ryserve.net/public/galaxy.git';
+    if (channel === 'beta') {
+      if (sha !== process.env.GITHUB_SHA || (eventName === 'push' && event.after !== sha)) {
+        throw new Error('Beta checkout differs from the triggering master commit.');
+      }
+      // A queued push can be behind either tip. Require the exact event commit
+      // to remain in both histories before any platform receives signing keys.
+      await requireMasterCommit('https://github.com/rkw6086/galaxy.git', sha);
+      await requireMasterCommit(primary, sha, true);
       const run = process.env.GITHUB_RUN_ID;
       const attempt = process.env.GITHUB_RUN_ATTEMPT;
-      if (!/^[1-9][0-9]{0,18}$/.test(run ?? '') || !/^[1-9][0-9]{0,8}$/.test(attempt ?? '')) throw new Error('Missing Nightly run identity.');
-      nightlyId = `${sha}_${run}-${attempt}`;
+      if (!/^[1-9][0-9]{0,18}$/.test(run ?? '') || !/^[1-9][0-9]{0,8}$/.test(attempt ?? '')) throw new Error('Missing Beta run identity.');
+      betaId = `${sha}_${run}-${attempt}`;
       ({ identity: artifactIdentity, timestamp: releaseTimestamp } = prepareReleaseIdentity(workflowRun, process.env, sha));
-      const current = await releaseForTag('nightly');
-      const object = await tagObject('nightly', true);
-      if (object && (object.type !== 'commit' || !SHA.test(object.sha))) throw new Error('Nightly must use its owned lightweight source ref.');
+      const current = await releaseForTag('beta');
+      const object = await tagObject('beta', true);
+      if (object && (object.type !== 'commit' || !SHA.test(object.sha))) throw new Error('Beta must use its owned lightweight source ref.');
       previousRef = object?.sha ?? '';
       if (current) {
-        const state = nightlyState(current, object?.sha ?? null);
+        const state = betaState(current, object?.sha ?? null);
+        // A delayed push or rerun must never roll the public release backward.
+        if (git('merge-base', state.commit, sha) !== state.commit) {
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'build=false\nchannel=beta\n');
+          console.log('The published Beta is newer or on a different history. Leaving it unchanged.');
+          return;
+        }
         previous = state.commit;
         previousBuild = state.build;
         previousId = String(current.id);
         pending = state.pending;
         baseline = state.previous;
-      } else if (object) throw new Error('An unowned Nightly ref exists without its rolling release; left unchanged.');
-      // Every scheduled/manual run produces a distinct candidate, even when
-      // master has not changed since the last completed Nightly.
+      } else if (object) throw new Error('An unowned Beta ref exists without its rolling release; left unchanged.');
     } else {
+      const rows = git('-c', 'credential.helper=', 'ls-remote', primary, ref, `${ref}^{}`)
+        .split('\n').filter(Boolean).map((line) => line.split('\t'));
+      if ((rows.find((row) => row[1] === `${ref}^{}`)?.[0] ?? rows.find((row) => row[1] === ref)?.[0]) !== sha) {
+        throw new Error('Gitea primary differs from this source; wait for repository sync before signing.');
+      }
       version = ref.slice('refs/tags/'.length);
       if (!VERSION.test(version) || compareVersions(version, checkVersions()) < 0) throw new Error('Use a bare, nondecreasing stable version tag.');
       ({ identity: artifactIdentity, timestamp: releaseTimestamp } = prepareReleaseIdentity(workflowRun, process.env, sha, { channel, version }));
@@ -225,7 +254,7 @@ async function main() {
       if (baseline) {
         try { git('merge-base', '--is-ancestor', baseline, sha); range = `${baseline}..${sha}`; } catch { baseline = ''; }
       }
-      if (baseline === sha) notes = 'Rebuilt the same source as the previous Nightly; no source changes.';
+      if (baseline === sha) notes = 'Rebuilt the same source as the previous Beta; no source changes.';
       else {
         const commits = git('log', '--format=%h %s', '--max-count=201', range, '--').split('\n').filter(Boolean);
         const lines = [];
@@ -253,9 +282,9 @@ async function main() {
     fs.appendFileSync(process.env.GITHUB_ENV, `GALAXY_RELEASE_NOTES_FILE=${file}\n`);
   }
   fs.appendFileSync(process.env.GITHUB_OUTPUT,
-    `build=true\nchannel=${channel}\nversion=${version}\nsha=${sha}\nnightly_id=${nightlyId}\nartifact_identity=${artifactIdentity}\nrelease_timestamp=${releaseTimestamp}\nprevious_nightly_sha=${previous}\nprevious_nightly_build=${previousBuild}\nprevious_nightly_release_id=${previousId}\nprevious_nightly_ref=${previousRef}\nprevious_nightly_pending=${pending}\n`);
+    `build=true\nchannel=${channel}\nversion=${version}\nsha=${sha}\nbeta_id=${betaId}\nartifact_identity=${artifactIdentity}\nrelease_timestamp=${releaseTimestamp}\nprevious_beta_sha=${previous}\nprevious_beta_build=${previousBuild}\nprevious_beta_release_id=${previousId}\nprevious_beta_ref=${previousRef}\nprevious_beta_pending=${pending}\n`);
   fs.appendFileSync(process.env.GITHUB_ENV,
-    `GALAXY_RELEASE_VERSION=${version}\nGALAXY_RELEASE_SHA=${sha}\nGALAXY_NIGHTLY_ID=${nightlyId}\nGALAXY_ARTIFACT_IDENTITY=${artifactIdentity}\nGALAXY_RELEASE_TIMESTAMP=${releaseTimestamp}\n`);
+    `GALAXY_RELEASE_VERSION=${version}\nGALAXY_RELEASE_SHA=${sha}\nGALAXY_BETA_ID=${betaId}\nGALAXY_ARTIFACT_IDENTITY=${artifactIdentity}\nGALAXY_RELEASE_TIMESTAMP=${releaseTimestamp}\n`);
   console.log(`Validated Galaxy ${channel} ${version} at ${sha}.`);
 }
 

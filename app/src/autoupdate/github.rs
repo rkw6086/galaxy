@@ -34,10 +34,10 @@ lazy_static! {
     static ref HASH: Regex = Regex::new(r"^[0-9a-f]{64}$").unwrap();
     static ref VERSION: Regex = Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap();
     static ref BUILD: Regex = Regex::new(r"^([0-9a-f]{40})_([1-9][0-9]{0,18})-([1-9][0-9]{0,8})$").unwrap();
-    static ref IDENTITY: Regex = Regex::new(r"^Nightly_([0-9]{8})_([0-9]{6})_CT_r([1-9][0-9]*)-([1-9][0-9]*)$").unwrap();
-    static ref NIGHTLY_MARKER: Regex = Regex::new(r"<!-- galaxy-nightly:v1 commit=([0-9a-f]{40}) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->").unwrap();
+    static ref IDENTITY: Regex = Regex::new(r"^Beta_([0-9]{8})_([0-9]{6})_CT_r([1-9][0-9]*)-([1-9][0-9]*)$").unwrap();
+    static ref BETA_MARKER: Regex = Regex::new(r"<!-- galaxy-beta:v1 commit=([0-9a-f]{40}) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->").unwrap();
     static ref STABLE_MARKER: Regex = Regex::new(r"<!-- galaxy-release:v1 tag=([0-9.]+) commit=([0-9a-f]{40}) -->").unwrap();
-    static ref ASSET_MARKER: Regex = Regex::new(r"<!-- galaxy-nightly-assets:v1 build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) identity=(Nightly_[A-Za-z0-9_-]+) -->").unwrap();
+    static ref ASSET_MARKER: Regex = Regex::new(r"<!-- galaxy-beta-assets:v1 build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) identity=(Beta_[A-Za-z0-9_-]+) -->").unwrap();
     static ref UPDATE_MARKER: Regex = Regex::new(r"<!-- galaxy-update:v1 manifest=(Galaxy_Update_[A-Za-z0-9_.-]+\.json) signature=(Galaxy_Update_[A-Za-z0-9_.-]+\.sig) -->").unwrap();
 }
 
@@ -89,7 +89,7 @@ struct CheckCache {
     checked_at: i64,
     attempted_at: i64,
     blocked_until: i64,
-    // A different Nightly binary must rediscover the rolling release before offering it.
+    // A different Beta binary must rediscover the rolling release before offering it.
     checked_for_commit: Option<String>,
     version: Option<VersionInfo>,
 }
@@ -103,15 +103,15 @@ pub fn is_galaxy_updater() -> bool {
 
 fn track() -> Result<&'static str> {
     match build_info::build_channel() {
-        "beta" | "nightly" => Ok("nightly"),
+        "beta" => Ok("beta"),
         "release" => Ok("release"),
         _ => bail!("This build has no supported update channel."),
     }
 }
 
 fn endpoint() -> Result<&'static str> {
-    Ok(if track()? == "nightly" {
-        "/releases/tags/nightly"
+    Ok(if track()? == "beta" {
+        "/releases/tags/beta"
     } else {
         "/releases/latest"
     })
@@ -123,8 +123,8 @@ pub fn release_page(version: Option<&VersionInfo>) -> String {
             return format!("{RELEASES}/tag/{}", update.tag);
         }
     }
-    if matches!(build_info::build_channel(), "beta" | "nightly") {
-        format!("{RELEASES}/tag/nightly")
+    if build_info::build_channel() == "beta" {
+        format!("{RELEASES}/tag/beta")
     } else {
         format!("{RELEASES}/latest")
     }
@@ -306,20 +306,20 @@ fn validate_release(release: &Release) -> Result<()> {
     );
     let body = release.body.as_deref().unwrap_or("");
     ensure!(
-        !body.contains("<!-- galaxy-nightly-transition:"),
-        "The Nightly update is still publishing. Try again shortly."
+        !body.contains("<!-- galaxy-beta-transition:"),
+        "The Beta update is still publishing. Try again shortly."
     );
-    if track()? == "nightly" {
+    if track()? == "beta" {
         ensure!(
-            release.tag_name == "nightly"
-                && release.name.as_deref() == Some("Nightly")
+            release.tag_name == "beta"
+                && release.name.as_deref() == Some("Beta")
                 && release.prerelease,
-            "The release does not belong to the Nightly channel."
+            "The release does not belong to the Beta channel."
         );
         ensure!(
-            body.matches("<!-- galaxy-nightly:").count() == 1
-                && NIGHTLY_MARKER.captures_iter(body).count() == 1,
-            "Nightly source identity is invalid."
+            body.matches("<!-- galaxy-beta:").count() == 1
+                && BETA_MARKER.captures_iter(body).count() == 1,
+            "Beta source identity is invalid."
         );
     } else {
         ensure!(
@@ -427,26 +427,26 @@ fn validate_manifest(manifest: &Manifest) -> Result<()> {
         built.timestamp() <= clock() + 86400,
         "Signed build time is in the future."
     );
-    if manifest.channel == "nightly" {
+    if manifest.channel == "beta" {
         let build = manifest
             .build_id
             .as_deref()
-            .context("Nightly update has no build identity")?;
+            .context("Beta update has no build identity")?;
         let parts = BUILD
             .captures(build)
-            .context("Invalid signed Nightly build identity")?;
+            .context("Invalid signed Beta build identity")?;
         let label = IDENTITY
             .captures(&manifest.artifact_identity)
-            .context("Invalid readable Nightly identity")?;
+            .context("Invalid readable Beta identity")?;
         ensure!(
             parts[1] == manifest.source_commit && parts[3] == label[4],
-            "Nightly source or prepared attempt differs from its signed identity."
+            "Beta source or prepared attempt differs from its signed identity."
         );
         chrono::NaiveDateTime::parse_from_str(
             &format!("{}{}", &label[1], &label[2]),
             "%m%d%Y%H%M%S",
         )
-        .context("Invalid readable Nightly build date")?;
+        .context("Invalid readable Beta build date")?;
     } else {
         ensure!(
             manifest.build_id.is_none() && manifest.artifact_identity == manifest.version,
@@ -488,8 +488,8 @@ fn validate_update(update: &GalaxyUpdate) -> Result<Manifest> {
         .assets
         .get(platform()?)
         .context("Signed platform package is missing")?;
-    let tag = if manifest.channel == "nightly" {
-        "nightly"
+    let tag = if manifest.channel == "beta" {
+        "beta"
     } else {
         &manifest.version
     };
@@ -517,24 +517,24 @@ fn bind_release(release: &Release, manifest: &Manifest) -> Result<()> {
         release.target_commitish == manifest.source_commit,
         "Release source differs from the signed update."
     );
-    if manifest.channel == "nightly" {
-        let marker = NIGHTLY_MARKER
+    if manifest.channel == "beta" {
+        let marker = BETA_MARKER
             .captures(body)
-            .context("Missing Nightly source marker")?;
+            .context("Missing Beta source marker")?;
         ensure!(
             marker[1] == manifest.source_commit && Some(&marker[2]) == manifest.build_id.as_deref(),
-            "Nightly marker differs from signed metadata."
+            "Beta marker differs from signed metadata."
         );
         ensure!(
-            body.matches("<!-- galaxy-nightly-assets:").count() == 1
+            body.matches("<!-- galaxy-beta-assets:").count() == 1
                 && ASSET_MARKER.captures_iter(body).count() == 1,
-            "Nightly filename identity is ambiguous."
+            "Beta filename identity is ambiguous."
         );
         let names = ASSET_MARKER.captures(body).unwrap();
         ensure!(
             Some(&names[1]) == manifest.build_id.as_deref()
                 && names[2] == manifest.artifact_identity,
-            "Nightly names differ from their signed identity."
+            "Beta names differ from their signed identity."
         );
     } else {
         let marker = STABLE_MARKER
@@ -657,7 +657,7 @@ pub async fn fetch_version(manual: bool) -> Result<VersionInfo> {
         cache.blocked_until <= now,
         "GitHub updates are temporarily rate limited. Try again after the cooldown."
     );
-    let installed_commit = (track()? == "nightly").then_some(build_info::SOURCE_COMMIT);
+    let installed_commit = (track()? == "beta").then_some(build_info::SOURCE_COMMIT);
     if !manual
         && cache.checked_for_commit.as_deref() == installed_commit
         && now.saturating_sub(cache.checked_at) < NORMAL_INTERVAL
@@ -692,7 +692,7 @@ pub fn should_update(version: &VersionInfo) -> Result<bool> {
     }
     ensure!(
         SOURCE.is_match(build_info::SOURCE_COMMIT),
-        "This build has no full Nightly source commit. Install a current Nightly manually."
+        "This build has no full Beta source commit. Install a current Beta manually."
     );
     Ok(manifest.source_commit != build_info::SOURCE_COMMIT)
 }

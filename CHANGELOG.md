@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Get a fresh Beta for each push to `master`. Nightly users should [install Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) once to keep receiving updates. Stable updates still follow version tags.
+- Run background jobs over SSH with updated Linux Wormhole helpers. Galaxy repairs incompatible installations on connection and leaves active sessions running.
+
 - Fly into a full-screen spiral galaxy accompanied by “Forward Motion.” Choose **Next** at the title screen to learn about providers, terminal commands, split panes, profiles, and your first chat. Provider setup is optional. You can mute the music at any time in the guide, and it fades out when you open the workspace. Replay the welcome and guide with **Open Galaxy Setup** in the Command Palette.
 - Check both Screen Recording and Accessibility when starting computer control on macOS. Failed clicks, keystrokes, and screenshots now show the reason in the chat.
 - Reuse bounded compiler caches, Cargo downloads, and pinned packaging tools across native GitHub builds, while rebuilding and verifying each release's application metadata and signed packages.

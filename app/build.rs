@@ -150,7 +150,7 @@ fn emit_git_build_metadata() {
     println!("cargo:rerun-if-env-changed=GALAXY_GIT_DIRTY");
     println!("cargo:rerun-if-env-changed=GALAXY_BUILD_CHANNEL");
     for variable in [
-        "GALAXY_NIGHTLY_ID",
+        "GALAXY_BETA_ID",
         "GALAXY_ARTIFACT_IDENTITY",
         "GALAXY_GITHUB_CI",
     ] {
@@ -159,15 +159,15 @@ fn emit_git_build_metadata() {
 
     let build_channel = env::var("GALAXY_BUILD_CHANNEL").unwrap_or_else(|_| "release".to_owned());
     assert!(
-        matches!(build_channel.as_str(), "beta" | "nightly" | "release"),
-        "GALAXY_BUILD_CHANNEL must be beta, nightly, or release"
+        matches!(build_channel.as_str(), "beta" | "release"),
+        "GALAXY_BUILD_CHANNEL must be beta or release"
     );
     println!("cargo:rustc-env=GALAXY_BUILD_CHANNEL={build_channel}");
     let official_github_build = env::var("GALAXY_GITHUB_CI").as_deref() == Ok("1");
-    let nightly_id = env::var("GALAXY_NIGHTLY_ID").unwrap_or_default();
+    let beta_id = env::var("GALAXY_BETA_ID").unwrap_or_default();
     let artifact_identity = env::var("GALAXY_ARTIFACT_IDENTITY").unwrap_or_default();
     assert!(
-        !nightly_id.contains(['\n', '\r']) && !artifact_identity.contains(['\n', '\r']),
+        !beta_id.contains(['\n', '\r']) && !artifact_identity.contains(['\n', '\r']),
         "Galaxy update build metadata cannot contain line breaks"
     );
     if official_github_build {
@@ -180,8 +180,8 @@ fn emit_git_build_metadata() {
             "Official Galaxy builds require their safe artifact identity"
         );
     }
-    if official_github_build && matches!(build_channel.as_str(), "beta" | "nightly") {
-        let mut identity = nightly_id.split('_');
+    if official_github_build && build_channel == "beta" {
+        let mut identity = beta_id.split('_');
         let commit = identity.next().unwrap_or_default();
         let run_attempt = identity.next().unwrap_or_default();
         let mut run_attempt = run_attempt.split('-');
@@ -193,10 +193,10 @@ fn emit_git_build_metadata() {
                 && run.parse::<u64>().is_ok_and(|value| value > 0)
                 && attempt.parse::<u32>().is_ok_and(|value| value > 0)
                 && run_attempt.next().is_none(),
-            "Official Nightly builds require their exact source/run/attempt identity"
+            "Official Beta builds require their exact source/run/attempt identity"
         );
     }
-    println!("cargo:rustc-env=GALAXY_BUILD_NIGHTLY_ID={nightly_id}");
+    println!("cargo:rustc-env=GALAXY_BUILD_BETA_ID={beta_id}");
     println!("cargo:rustc-env=GALAXY_BUILD_ARTIFACT_IDENTITY={artifact_identity}");
     println!(
         "cargo:rustc-env=GALAXY_BUILD_OFFICIAL_GITHUB_CI={}",
@@ -249,10 +249,10 @@ fn emit_git_build_metadata() {
             .is_some_and(|output| !output.is_empty())
         });
 
-    if official_github_build && matches!(build_channel.as_str(), "beta" | "nightly") {
+    if official_github_build && build_channel == "beta" {
         assert!(
-            nightly_id.split('_').next() == Some(commit.as_str()),
-            "Nightly build identity must match the compiled source commit"
+            beta_id.split('_').next() == Some(commit.as_str()),
+            "Beta build identity must match the compiled source commit"
         );
     }
 

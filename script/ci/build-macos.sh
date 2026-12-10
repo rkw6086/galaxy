@@ -16,7 +16,7 @@ for tool in clang metal metallib actool notarytool stapler; do xcrun --find "$to
 version=${GALAXY_RELEASE_VERSION:-}
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'A validated stable version is required.'
 export GALAXY_BUILD_CHANNEL=${GALAXY_BUILD_CHANNEL:-release}
-[[ $GALAXY_BUILD_CHANNEL == release || $GALAXY_BUILD_CHANNEL == nightly || $GALAXY_BUILD_CHANNEL == beta ]] || fail 'Build channel must be release or nightly.'
+[[ $GALAXY_BUILD_CHANNEL == release || $GALAXY_BUILD_CHANNEL == beta ]] || fail 'Build channel must be release or beta.'
 if [[ ${GALAXY_UNSIGNED_PREFLIGHT:-} == 1 ]]; then
   [[ $GALAXY_BUILD_CHANNEL == release ]] || fail 'Unsigned preflight cannot produce a beta build.'
   if [[ ${GALAXY_GITHUB_CI:-} == 1 ]]; then
@@ -25,15 +25,12 @@ if [[ ${GALAXY_UNSIGNED_PREFLIGHT:-} == 1 ]]; then
   else
     [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${GITHUB_REF:-} == refs/heads/master ]] || fail 'Unsigned preflight is restricted to manual builds of master.'
   fi
-elif [[ $GALAXY_BUILD_CHANNEL == nightly ]]; then
-  [[ ( ${GITHUB_EVENT_NAME:-} == schedule || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ) && ${GITHUB_REF:-} == refs/heads/master ]] || fail 'Nightly builds require a scheduled or manual master run.'
-  [[ ${GALAXY_RELEASE_SHA:-} =~ ^[0-9a-f]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]{0,18}$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]{0,8}$ ]] || fail 'Nightly source or run identity is invalid.'
-  nightly_pattern="^${GALAXY_RELEASE_SHA}_${GITHUB_RUN_ID}-([1-9][0-9]{0,8})$"
-  [[ ${GALAXY_NIGHTLY_ID:-} =~ $nightly_pattern ]] || fail 'Nightly identity differs from the prepared source and run.'
-  (( ${BASH_REMATCH[1]} <= GITHUB_RUN_ATTEMPT )) || fail 'Nightly preparation attempt exceeds this run attempt.'
 elif [[ $GALAXY_BUILD_CHANNEL == beta ]]; then
-  [[ ( ${GITHUB_EVENT_NAME:-} == schedule || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ) && ${GITHUB_REF:-} == refs/heads/master ]] || fail 'Beta builds require a scheduled or manual master run.'
-  [[ ${GALAXY_RELEASE_SHA:-} =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && ${GALAXY_BETA_ID:-} == "$GALAXY_RELEASE_SHA" ]] || fail 'Beta identity must match the validated master commit.'
+  [[ ( ${GITHUB_EVENT_NAME:-} == push || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ) && ${GITHUB_REF:-} == refs/heads/master ]] || fail 'Beta builds require a push to master or a manual master run.'
+  [[ ${GALAXY_RELEASE_SHA:-} =~ ^[0-9a-f]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]{0,18}$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]{0,8}$ ]] || fail 'Beta source or run identity is invalid.'
+  beta_pattern="^${GALAXY_RELEASE_SHA}_${GITHUB_RUN_ID}-([1-9][0-9]{0,8})$"
+  [[ ${GALAXY_BETA_ID:-} =~ $beta_pattern ]] || fail 'Beta identity differs from the prepared source and run.'
+  (( ${BASH_REMATCH[1]} <= GITHUB_RUN_ATTEMPT )) || fail 'Beta preparation attempt exceeds this run attempt.'
 else
   [[ ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_REF:-} == "refs/tags/$version" ]] || fail "Release builds require a pushed $version tag."
 fi
@@ -106,7 +103,7 @@ ditto "$root/target/release/$plugin" "$app/Contents/PlugIns/$plugin"
 export WARP_SCHEME_NAME=galaxyoss
 export WARP_PLIST_PATH="$app/Contents/Info.plist"
 bash script/update_plist
-python3 - "$app" "$version" "$GALAXY_BUILD_CHANNEL" "$GALAXY_RELEASE_SHA" "${GALAXY_NIGHTLY_ID:-}" "${GALAXY_ARTIFACT_IDENTITY:-}" "${GALAXY_RELEASE_TIMESTAMP:-}" <<'PY'
+python3 - "$app" "$version" "$GALAXY_BUILD_CHANNEL" "$GALAXY_RELEASE_SHA" "${GALAXY_BETA_ID:-}" "${GALAXY_ARTIFACT_IDENTITY:-}" "${GALAXY_RELEASE_TIMESTAMP:-}" <<'PY'
 import pathlib, plistlib, sys
 app = pathlib.Path(sys.argv[1])
 version, channel, commit, build_id, identity, built_at = sys.argv[2:]

@@ -136,9 +136,9 @@ A plain `cargo build --release` creates compiler output, not a `.deb`, DMG, or W
 
 ## Releases and CI
 
-GitHub Actions builds Windows x64, Linux x64, and Mac ARM concurrently. Pull requests build without official signing or publication. Trusted Nightly and tagged publication require validated source identity and all platform builds to succeed.
+GitHub Actions builds Windows x64, Linux x64, and Mac ARM concurrently. Pull requests build without official signing or publication. Trusted Beta and tagged publication require validated source identity and all platform builds to succeed.
 
-Maintainers publish stable builds by creating an immutable **bare Semantic Version tag**, such as `4.0.1`, from appropriate source in `master`. Consult [the current release procedure](https://github.com/rkw6086/galaxy/blob/master/docs/release-macos.md) before tagging; do not move or reuse an existing version tag. A manually triggered `Build Galaxy` run on `master` creates a rolling Nightly without creating a stable version tag.
+Maintainers publish stable builds by creating an immutable **bare Semantic Version tag**, such as `4.0.1`, from appropriate source in `master`. Consult [the current release procedure](https://github.com/rkw6086/galaxy/blob/master/docs/release-macos.md) before tagging; do not move or reuse an existing version tag. Each push to `master` updates the rolling Beta after the build succeeds. To rebuild it manually, choose **Actions → Build Galaxy → Run workflow** and select `master`.
 
 Native CI caches compiler results, public Cargo downloads, and version-checked packaging tools. Cache misses remain valid cold builds; signing, notarization, resources, and installer verification still run for the current source. Actual cache statistics are in each native job's logs.
 

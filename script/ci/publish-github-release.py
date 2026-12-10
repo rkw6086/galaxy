@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Keep tagged releases and update one rolling Nightly without deleting releases.
+"""Keep tagged releases and update one rolling Beta without deleting releases.
 
-Unique Nightly filenames allow complete verification before replacing its body
-or source alias. Only verified older Nightly assets may be retired afterward.
+Unique Beta filenames allow complete verification before replacing its body
+or source alias. Only verified older Beta assets may be retired afterward.
 """
 from __future__ import annotations
 
@@ -27,14 +27,14 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 BUILD = re.compile(r"([0-9a-f]{40})_([1-9][0-9]{0,18})-([1-9][0-9]{0,8})\Z")
-NIGHTLY = re.compile(r"<!-- galaxy-nightly:v1 commit=([0-9a-f]{40}) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->")
-TRANSITION = re.compile(r"<!-- galaxy-nightly-transition:v1 release=(new|[1-9][0-9]{0,18}) previous=([0-9a-f]{40}|none) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}|none) ref=([0-9a-f]{40}|none) candidate=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->")
+BETA = re.compile(r"<!-- galaxy-beta:v1 commit=([0-9a-f]{40}) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->")
+TRANSITION = re.compile(r"<!-- galaxy-beta-transition:v1 release=(new|[1-9][0-9]{0,18}) previous=([0-9a-f]{40}|none) build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}|none) ref=([0-9a-f]{40}|none) candidate=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) -->")
 PLACEHOLDER = re.compile(r"untagged-[0-9a-f]{20}\Z")
-LABEL_PATTERN = r"Nightly_[0-9]{8}_[0-9]{6}_CT_r[1-9][0-9]{0,18}-[1-9][0-9]{0,8}"
+LABEL_PATTERN = r"Beta_[0-9]{8}_[0-9]{6}_CT_r[1-9][0-9]{0,18}-[1-9][0-9]{0,8}"
 LABEL = re.compile(LABEL_PATTERN + r"\Z")
-NIGHTLY_ASSETS = re.compile(r"<!-- galaxy-nightly-assets:v1 build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) identity=(" + LABEL_PATTERN + r") -->")
+BETA_ASSETS = re.compile(r"<!-- galaxy-beta-assets:v1 build=([0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}) identity=(" + LABEL_PATTERN + r") -->")
 UPDATE = re.compile(r"<!-- galaxy-update:v1 manifest=(Galaxy_Update_[A-Za-z0-9_.-]+\.json) signature=(Galaxy_Update_[A-Za-z0-9_.-]+\.sig) -->")
-OWNED_IDENTITY = r"(?:nightly_[0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}|" + LABEL_PATTERN + r")"
+OWNED_IDENTITY = r"(?:beta_[0-9a-f]{40}_[1-9][0-9]{0,18}-[1-9][0-9]{0,8}|" + LABEL_PATTERN + r")"
 OWNED_ASSET = re.compile(r"(?:Galaxy_" + OWNED_IDENTITY + r"_(?:aarch64\.dmg|x86_64-setup\.exe|amd64\.deb|linux_x86_64\.tar\.gz)|SHA256SUMS_" + OWNED_IDENTITY + r"|Galaxy_Update_" + LABEL_PATTERN + r"\.(?:json|sig))\Z")
 MAX_ASSET = 2 * 1024 * 1024 * 1024
 MAX_MANIFEST = 8192
@@ -57,7 +57,7 @@ class Config:
     commit: str
     directory: Path
     token: str = field(repr=False)
-    nightly_id: str = ""
+    beta_id: str = ""
     previous_sha: str = ""
     previous_build: str = ""
     previous_id: int | None = None
@@ -69,7 +69,7 @@ class Config:
 
     @property
     def tag(self):
-        return "nightly" if self.channel == "nightly" else self.version
+        return "beta" if self.channel == "beta" else self.version
 
     @property
     def identity(self):
@@ -77,62 +77,62 @@ class Config:
 
     @property
     def manifest(self):
-        return "SHA256SUMS_" + self.identity if self.channel == "nightly" else "SHA256SUMS"
+        return "SHA256SUMS_" + self.identity if self.channel == "beta" else "SHA256SUMS"
 
     @classmethod
     def from_env(cls, env):
         channel, version, commit = (env.get(key, "") for key in ("GALAXY_BUILD_CHANNEL", "GALAXY_RELEASE_VERSION", "GALAXY_RELEASE_SHA"))
-        if channel not in ("nightly", "release") or not VERSION.fullmatch(version) or not COMMIT.fullmatch(commit):
-            raise PublishError("Publication requires a Nightly or stable channel, version and exact source.")
+        if channel not in ("beta", "release") or not VERSION.fullmatch(version) or not COMMIT.fullmatch(commit):
+            raise PublishError("Publication requires a Beta or stable channel, version and exact source.")
         if env.get("GITHUB_SERVER_URL") != "https://github.com" or env.get("GITHUB_REPOSITORY") != "rkw6086/galaxy" or env.get("GITHUB_API_URL", "https://api.github.com") != "https://api.github.com":
             raise PublishError("Publication is restricted to Galaxy on GitHub.")
         if channel == "release" and (env.get("GITHUB_EVENT_NAME") != "push" or env.get("GITHUB_REF") != "refs/tags/" + version):
             raise PublishError("Stable publication requires its pushed version tag.")
-        if channel == "nightly" and (env.get("GITHUB_EVENT_NAME") not in ("schedule", "workflow_dispatch") or env.get("GITHUB_REF") != "refs/heads/master"):
-            raise PublishError("Nightly publication requires a scheduled or manual master run.")
+        if channel == "beta" and (env.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch") or env.get("GITHUB_REF") != "refs/heads/master"):
+            raise PublishError("Beta publication requires a push to master or a manual master run.")
         token = env.get("GITHUB_TOKEN", "")
         if not token or any(c.isspace() for c in token):
             raise PublishError("The GitHub workflow token is missing or malformed.")
         directory = Path(env.get("GALAXY_RELEASE_DIR", ""))
         if not directory.is_absolute() or not directory.is_dir() or directory.is_symlink():
             raise PublishError("Release artifacts need an absolute regular job directory.")
-        nightly_id = env.get("GALAXY_NIGHTLY_ID", "") if channel == "nightly" else ""
+        beta_id = env.get("GALAXY_BETA_ID", "") if channel == "beta" else ""
         built_at = env.get("GALAXY_RELEASE_TIMESTAMP", "")
         timestamp = parse_timestamp(built_at)
         identity = env.get("GALAXY_ARTIFACT_IDENTITY", "")
-        if channel == "nightly":
-            match = BUILD.fullmatch(nightly_id)
+        if channel == "beta":
+            match = BUILD.fullmatch(beta_id)
             attempt = env.get("GITHUB_RUN_ATTEMPT", "")
             if (not match or match[1] != commit or match[2] != env.get("GITHUB_RUN_ID")
                     or not re.fullmatch(r"[1-9][0-9]{0,8}", attempt) or int(match[3]) > int(attempt)):
-                raise PublishError("Nightly identity differs from its prepared source/run/attempt.")
+                raise PublishError("Beta identity differs from its prepared source/run/attempt.")
             run_number = env.get("GITHUB_RUN_NUMBER", "")
             if not re.fullmatch(r"[1-9][0-9]{0,18}", run_number):
-                raise PublishError("Nightly workflow sequence is invalid.")
-            expected = timestamp.astimezone(ZoneInfo("America/Chicago")).strftime("Nightly_%m%d%Y_%H%M%S_CT_r") + run_number + "-" + match[3]
+                raise PublishError("Beta workflow sequence is invalid.")
+            expected = timestamp.astimezone(ZoneInfo("America/Chicago")).strftime("Beta_%m%d%Y_%H%M%S_CT_r") + run_number + "-" + match[3]
             if identity != expected or not LABEL.fullmatch(identity):
-                raise PublishError("Readable Nightly identity differs from its prepared build.")
+                raise PublishError("Readable Beta identity differs from its prepared build.")
         elif identity != version:
             raise PublishError("Stable artifact identity differs from its selected version.")
-        previous_sha = env.get("GALAXY_PREVIOUS_NIGHTLY_SHA", "")
-        previous_build = env.get("GALAXY_PREVIOUS_NIGHTLY_BUILD", "")
-        previous_id = env.get("GALAXY_PREVIOUS_NIGHTLY_RELEASE_ID", "")
-        previous_ref = env.get("GALAXY_PREVIOUS_NIGHTLY_REF", "")
+        previous_sha = env.get("GALAXY_PREVIOUS_BETA_SHA", "")
+        previous_build = env.get("GALAXY_PREVIOUS_BETA_BUILD", "")
+        previous_id = env.get("GALAXY_PREVIOUS_BETA_RELEASE_ID", "")
+        previous_ref = env.get("GALAXY_PREVIOUS_BETA_REF", "")
         if any((previous_sha, previous_build, previous_id)):
             old = BUILD.fullmatch(previous_build)
             if not COMMIT.fullmatch(previous_sha) or not old or old[1] != previous_sha or not re.fullmatch(r"[1-9][0-9]{0,18}", previous_id):
-                raise PublishError("Prepared Nightly snapshot is invalid.")
+                raise PublishError("Prepared Beta snapshot is invalid.")
         if previous_ref and not COMMIT.fullmatch(previous_ref):
-            raise PublishError("Prepared Nightly ref binding is invalid.")
+            raise PublishError("Prepared Beta ref binding is invalid.")
         if previous_ref and not previous_id:
-            raise PublishError("A prepared Nightly ref requires its owned release record.")
+            raise PublishError("A prepared Beta ref requires its owned release record.")
         notes = ""
         if env.get("GALAXY_RELEASE_NOTES_FILE"):
             path = Path(env["GALAXY_RELEASE_NOTES_FILE"])
             if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size <= 128 * 1024:
                 raise PublishError("Release notes must be a bounded regular file.")
             notes = path.read_text(encoding="utf-8").strip()
-        return cls(channel, version, commit, directory, token, nightly_id, previous_sha, previous_build,
+        return cls(channel, version, commit, directory, token, beta_id, previous_sha, previous_build,
                    int(previous_id) if previous_id else None, previous_ref or None, notes, identity, built_at)
 
 
@@ -147,15 +147,15 @@ class GitHub:
         self.api = "https://api.github.com/repos/" + config.repository
         self.opener = urllib.request.build_opener(NoRedirect())
         self.digests = {}
-        self.nightly_delete_ids = set()
+        self.beta_delete_ids = set()
 
     def request(self, method, path, body=None, upload=None, missing=False):
         if method == "DELETE":
             match = re.fullmatch(r"/releases/assets/([1-9][0-9]*)", path)
-            if self.config.channel != "nightly" or not match or int(match[1]) not in self.nightly_delete_ids:
-                raise PublishError("Release deletion is prohibited; only verified owned Nightly assets can be retired.")
+            if self.config.channel != "beta" or not match or int(match[1]) not in self.beta_delete_ids:
+                raise PublishError("Release deletion is prohibited; only verified owned Beta assets can be retired.")
         if method != "GET" and path.startswith("/git/"):
-            raise PublishError("Ref mutation is restricted to the dedicated Nightly lease operation.")
+            raise PublishError("Ref mutation is restricted to the dedicated Beta lease operation.")
         headers = {"Authorization": "Bearer " + self.config.token,
                    "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"}
         url = self.api + path
@@ -318,7 +318,7 @@ def signed_update_files(config, files):
         path, digest = files[name]
         assets_value[platform] = {"name": name, "size": path.stat().st_size, "sha256": digest}
     document = {"schema": 1, "channel": config.channel, "version": config.version,
-                "source_commit": config.commit, "build_id": config.nightly_id or None,
+                "source_commit": config.commit, "build_id": config.beta_id or None,
                 "artifact_identity": config.identity, "built_at": config.built_at, "assets": assets_value}
     raw = (json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
     if len(raw) > MAX_UPDATE:
@@ -424,12 +424,12 @@ def owned_placeholder(release, tag):
             or not isinstance(author, dict) or author.get("login") != "github-actions[bot]" or author.get("type") != "Bot"
             or not isinstance(target, str) or not COMMIT.fullmatch(target) or not isinstance(body, str)):
         return False
-    if tag == "nightly":
-        markers = NIGHTLY.findall(body)
+    if tag == "beta":
+        markers = BETA.findall(body)
         transitions = TRANSITION.findall(body)
-        if (release.get("name") != "Nightly" or release.get("prerelease") is not True
-                or body.count("<!-- galaxy-nightly:") != 1 or len(markers) != 1
-                or body.count("<!-- galaxy-nightly-transition:") != 1 or len(transitions) != 1
+        if (release.get("name") != "Beta" or release.get("prerelease") is not True
+                or body.count("<!-- galaxy-beta:") != 1 or len(markers) != 1
+                or body.count("<!-- galaxy-beta-transition:") != 1 or len(transitions) != 1
                 or "<!-- galaxy-release:" in body):
             return False
         commit, build = markers[0]
@@ -442,7 +442,7 @@ def owned_placeholder(release, tag):
     markers = re.findall(r"<!-- galaxy-release:v1 tag=([0-9.]+) commit=([0-9a-f]{40}) -->", body)
     return (release.get("name") == "Galaxy " + tag and release.get("prerelease") is False
             and body.count("<!-- galaxy-release:") == 1 and markers == [(tag, target)]
-            and "<!-- galaxy-nightly:" not in body and "<!-- galaxy-nightly-transition:" not in body)
+            and "<!-- galaxy-beta:" not in body and "<!-- galaxy-beta-transition:" not in body)
 
 
 def release_for_tag(client, tag):
@@ -489,18 +489,18 @@ def tag_commit(client, tag):
     raise PublishError("Tag does not identify a bounded commit object.")
 
 
-def nightly_ref(client):
-    value = raw_tag(client, "nightly", missing=True)
+def beta_ref(client):
+    value = raw_tag(client, "beta", missing=True)
     if value is None:
         return None
     if value.get("type") != "commit" or not COMMIT.fullmatch(value.get("sha", "")):
-        raise PublishError("Nightly must use its owned lightweight source ref.")
+        raise PublishError("Beta must use its owned lightweight source ref.")
     return value["sha"]
 
 
 def primary_source(config):
-    if config.channel == "nightly":
-        verify_nightly_ancestry(config)
+    if config.channel == "beta":
+        verify_beta_ancestry(config)
         return
     ref = "refs/tags/" + config.version
     try:
@@ -514,9 +514,9 @@ def primary_source(config):
         raise PublishError("Gitea primary changed; candidate was not committed.")
 
 
-def verify_nightly_ancestry(config):
+def verify_beta_ancestry(config):
     # Prepare already bound this exact snapshot to both trusted masters. Normal
-    # descendant pushes during compilation must not invalidate that day's build.
+    # descendant pushes during compilation must not invalidate the queued build.
     # Fetch only commit graphs into a disposable bare repository: no checkout,
     # source hooks, submodules, tags, LFS smudging, or inherited Git configuration.
     env = {key: value for key, value in os.environ.items()
@@ -527,7 +527,7 @@ def verify_nightly_ancestry(config):
                "-c", "credential.helper=", "-c", "protocol.allow=never",
                "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
                "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
-    with tempfile.TemporaryDirectory(prefix="galaxy-nightly-graph-") as directory:
+    with tempfile.TemporaryDirectory(prefix="galaxy-beta-graph-") as directory:
         def graph(*args, allowed=(0,), timeout=30):
             with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
                 try:
@@ -535,28 +535,28 @@ def verify_nightly_ancestry(config):
                         stdin=subprocess.DEVNULL, stdout=output, stderr=errors,
                         timeout=timeout, check=False)
                 except (OSError, subprocess.SubprocessError):
-                    raise PublishError("Cannot verify fresh Nightly master ancestry; candidate was not committed.") from None
+                    raise PublishError("Cannot verify fresh Beta master ancestry; candidate was not committed.") from None
                 if result.returncode not in allowed:
-                    raise PublishError("Cannot verify fresh Nightly master ancestry; candidate was not committed.")
+                    raise PublishError("Cannot verify fresh Beta master ancestry; candidate was not committed.")
                 output.seek(0)
                 value = output.read(256)
                 if len(value) == 256:
-                    raise PublishError("Unexpected Nightly graph verification output.")
+                    raise PublishError("Unexpected Beta graph verification output.")
                 return result.returncode, value.decode("ascii").strip()
 
         graph("init", "--bare", "--quiet", ".")
         for owner, url in (("Gitea", "https://git.ryserve.net/public/galaxy.git"),
                            ("GitHub", "https://github.com/rkw6086/galaxy.git")):
-            ref = "refs/galaxy-nightly-verification/" + owner.lower()
+            ref = "refs/galaxy-beta-verification/" + owner.lower()
             graph("fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
                   "--no-write-fetch-head", "--filter=tree:0", url,
                   "refs/heads/master:" + ref, timeout=120)
             _, head = graph("rev-parse", "--verify", ref + "^{commit}")
             if not COMMIT.fullmatch(head):
-                raise PublishError("Fresh Nightly master identity is invalid.")
+                raise PublishError("Fresh Beta master identity is invalid.")
             status, _ = graph("merge-base", "--is-ancestor", config.commit, head, allowed=(0, 1))
             if status:
-                raise PublishError(f"Nightly snapshot is no longer an ancestor of {owner} master; candidate was not committed.")
+                raise PublishError(f"Beta snapshot is no longer an ancestor of {owner} master; candidate was not committed.")
 
 
 def assets(client, release):
@@ -628,9 +628,9 @@ def verify_signed_document(client, release, identity, found, checksums):
         raise PublishError("Signed update version or artifact identity is invalid.")
     parse_timestamp(value["built_at"])
     if LABEL.fullmatch(identity):
-        markers = NIGHTLY.findall(release.get("body") or "")
-        if len(markers) != 1 or (value["channel"], value["source_commit"], value["build_id"]) != ("nightly", markers[0][0], markers[0][1]):
-            raise PublishError("Signed Nightly metadata differs from its source/build marker.")
+        markers = BETA.findall(release.get("body") or "")
+        if len(markers) != 1 or (value["channel"], value["source_commit"], value["build_id"]) != ("beta", markers[0][0], markers[0][1]):
+            raise PublishError("Signed Beta metadata differs from its source/build marker.")
     else:
         markers = re.findall(r"<!-- galaxy-release:v1 tag=([0-9.]+) commit=([0-9a-f]{40}) -->", release.get("body") or "")
         if markers != [(identity, value["source_commit"])] or (value["channel"], value["version"], value["build_id"]) != ("release", identity, None):
@@ -649,11 +649,11 @@ def verify_signed_document(client, release, identity, found, checksums):
 def verify_subset(client, release, identity, manifest):
     found = assets(client, release)
     expected = payload_names(identity)
-    signed = update_binding(release, identity, required=not identity.startswith("nightly_"))
+    signed = update_binding(release, identity, required=not identity.startswith("beta_"))
     if signed:
         expected.update(update_names(identity))
     if not expected | {manifest} <= set(found):
-        raise PublishError("Nightly candidate is missing downloads or its unique checksums.")
+        raise PublishError("Beta candidate is missing downloads or its unique checksums.")
     raw = client.download(found[manifest], MAX_MANIFEST)
     checksums = {}
     for line in raw.decode("ascii").splitlines():
@@ -672,39 +672,39 @@ def verify_subset(client, release, identity, manifest):
     return {name: found[name] for name in expected | {manifest}}
 
 
-def nightly_state(release, ref):
-    if ((release.get("tag_name") != "nightly" and not owned_placeholder(release, "nightly"))
-            or release.get("name") != "Nightly" or not release.get("prerelease")
+def beta_state(release, ref):
+    if ((release.get("tag_name") != "beta" and not owned_placeholder(release, "beta"))
+            or release.get("name") != "Beta" or not release.get("prerelease")
             or not isinstance(release.get("id"), int) or release["id"] <= 0):
-        raise PublishError("Existing Nightly is not an owned rolling record.")
-    markers = NIGHTLY.findall(release.get("body") or "")
+        raise PublishError("Existing Beta is not an owned rolling record.")
+    markers = BETA.findall(release.get("body") or "")
     transitions = TRANSITION.findall(release.get("body") or "")
     if len(markers) != 1 or len(transitions) > 1:
-        raise PublishError("Nightly identity markers are invalid.")
+        raise PublishError("Beta identity markers are invalid.")
     commit, build = markers[0]
     if not BUILD.fullmatch(build) or BUILD.fullmatch(build)[1] != commit:
-        raise PublishError("Nightly source/build identity is invalid.")
-    artifact_markers = NIGHTLY_ASSETS.findall(release.get("body") or "")
-    if len(artifact_markers) > 1 or (release.get("body") or "").count("<!-- galaxy-nightly-assets:") != len(artifact_markers) or (artifact_markers and artifact_markers[0][0] != build):
-        raise PublishError("Nightly artifact identity marker is invalid.")
-    identity = artifact_markers[0][1] if artifact_markers else "nightly_" + build
+        raise PublishError("Beta source/build identity is invalid.")
+    artifact_markers = BETA_ASSETS.findall(release.get("body") or "")
+    if len(artifact_markers) > 1 or (release.get("body") or "").count("<!-- galaxy-beta-assets:") != len(artifact_markers) or (artifact_markers and artifact_markers[0][0] != build):
+        raise PublishError("Beta artifact identity marker is invalid.")
+    identity = artifact_markers[0][1] if artifact_markers else "beta_" + build
     update_binding(release, identity, required=bool(artifact_markers))
     transition = transitions[0] if transitions else None
     initial = False
     if transition:
         record_id, previous, previous_build, old_ref, candidate = transition
         if candidate != build or (previous == "none") != (previous_build == "none") or (previous_build != "none" and BUILD.fullmatch(previous_build)[1] != previous):
-            raise PublishError("Nightly transition source identity is invalid.")
+            raise PublishError("Beta transition source identity is invalid.")
         initial = record_id == "new"
         if initial:
             if not release.get("draft") or previous != "none" or old_ref != "none":
-                raise PublishError("Initial Nightly marker is only valid on a new owned draft.")
+                raise PublishError("Initial Beta marker is only valid on a new owned draft.")
         elif record_id != str(release["id"]):
-            raise PublishError("Nightly transition belongs to another release record.")
+            raise PublishError("Beta transition belongs to another release record.")
         if ref not in (None if old_ref == "none" else old_ref, commit):
-            raise PublishError("Nightly alias changed outside its recorded transition.")
+            raise PublishError("Beta alias changed outside its recorded transition.")
     elif release.get("draft") or ref != commit:
-        raise PublishError("Nightly record and alias do not agree.")
+        raise PublishError("Beta record and alias do not agree.")
     return {"id": release["id"], "commit": commit, "build": build, "transition": transition,
             "initial": initial, "draft": bool(release.get("draft")), "identity": identity}
 
@@ -715,14 +715,17 @@ def state_key(state):
 
 def body_for(config, notes, transition=None):
     names = payload_names(config.identity) | {config.manifest, *update_names(config.identity)}
+    if config.channel == "beta":
+        notes = ("**Moving from Nightly?** Install the Beta for your platform below once. "
+                 "Galaxy will then check this release for new commits.\n\n" + notes)
     links = "\n".join(f"- [{name}](https://github.com/{config.repository}/releases/download/{config.tag}/{name})" for name in sorted(names))
-    marker = (f"<!-- galaxy-nightly:v1 commit={config.commit} build={config.nightly_id} -->" if config.channel == "nightly"
+    marker = (f"<!-- galaxy-beta:v1 commit={config.commit} build={config.beta_id} -->" if config.channel == "beta"
               else f"<!-- galaxy-release:v1 tag={config.version} commit={config.commit} -->")
     body = (notes.strip() + "\n\nDownloads: Apple Silicon macOS DMG (signed and notarized), Windows installer, "
             "and Linux packages. Verify each download with the linked checksum manifest.\n\n" + links
             + f"\n\nSource commit: `{config.commit}`\n\n{marker}")
-    if config.channel == "nightly":
-        body += f"\n\n<!-- galaxy-nightly-assets:v1 build={config.nightly_id} identity={config.identity} -->"
+    if config.channel == "beta":
+        body += f"\n\n<!-- galaxy-beta-assets:v1 build={config.beta_id} identity={config.identity} -->"
     metadata_name, signature_name = update_names(config.identity)
     body += f"\n\n<!-- galaxy-update:v1 manifest={metadata_name} signature={signature_name} -->"
     if transition:
@@ -731,19 +734,19 @@ def body_for(config, notes, transition=None):
 
 
 def transition_marker(record_id, previous, previous_build, old_ref, candidate):
-    return (f"<!-- galaxy-nightly-transition:v1 release={record_id} previous={previous or 'none'} "
+    return (f"<!-- galaxy-beta-transition:v1 release={record_id} previous={previous or 'none'} "
             f"build={previous_build or 'none'} ref={old_ref or 'none'} candidate={candidate} -->")
 
 
-def move_nightly_ref(client, config, expected):
-    current = nightly_ref(client)
+def move_beta_ref(client, config, expected):
+    current = beta_ref(client)
     if current == config.commit:
         return
     if current != expected:
-        raise PublishError("Nightly alias changed before its guarded update.")
+        raise PublishError("Beta alias changed before its guarded update.")
     # Force is restricted to this explicit rolling alias. The lease is an
     # atomic server-side comparison; a racing human update is never overwritten.
-    with tempfile.TemporaryDirectory(prefix="galaxy-nightly-auth-") as directory:
+    with tempfile.TemporaryDirectory(prefix="galaxy-beta-auth-") as directory:
         askpass = Path(directory) / "askpass.py"
         askpass.write_text("#!/usr/bin/env python3\nimport os,sys\np=sys.argv[1].lower() if len(sys.argv)>1 else ''\n"
             "if 'github.com' not in p: sys.exit(1)\n"
@@ -756,48 +759,48 @@ def move_nightly_ref(client, config, expected):
         try:
             result = subprocess.run(["git", "-c", "credential.helper=", "-c", "core.hooksPath=" + os.devnull,
                 "-c", "http.followRedirects=false", "push", "--no-follow-tags",
-                "--force-with-lease=refs/tags/nightly:" + (expected or ""),
-                "https://github.com/rkw6086/galaxy.git", config.commit + ":refs/tags/nightly"],
+                "--force-with-lease=refs/tags/beta:" + (expected or ""),
+                "https://github.com/rkw6086/galaxy.git", config.commit + ":refs/tags/beta"],
                 cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 timeout=120, check=False)
         except (OSError, subprocess.SubprocessError):
-            raise PublishError("Nightly alias update outcome is unknown; reconcile its recorded transition.") from None
+            raise PublishError("Beta alias update outcome is unknown; reconcile its recorded transition.") from None
         if result.returncode:
-            raise PublishError("Nightly alias lease was rejected or transport failed; previous assets remain intact.")
-    if nightly_ref(client) != config.commit:
-        raise PublishError("Nightly alias update was not confirmed.")
+            raise PublishError("Beta alias lease was rejected or transport failed; previous assets remain intact.")
+    if beta_ref(client) != config.commit:
+        raise PublishError("Beta alias update was not confirmed.")
 
 
-def finish_nightly(client, config, release, files):
-    ref = nightly_ref(client)
-    state = nightly_state(release, ref)
-    if (state["commit"], state["build"], state["identity"]) != (config.commit, config.nightly_id, config.identity) or state["initial"]:
-        raise PublishError("Cannot finalize another or unprepared Nightly candidate.")
+def finish_beta(client, config, release, files):
+    ref = beta_ref(client)
+    state = beta_state(release, ref)
+    if (state["commit"], state["build"], state["identity"]) != (config.commit, config.beta_id, config.identity) or state["initial"]:
+        raise PublishError("Cannot finalize another or unprepared Beta candidate.")
     verify_local(client, release, files, complete=True)
     verify_subset(client, release, config.identity, config.manifest)
     if state["transition"]:
         expected = state["transition"][3]
         current = client.request("GET", f"/releases/{release['id']}")
-        if state_key(nightly_state(current, nightly_ref(client))) != state_key(state):
-            raise PublishError("Nightly intent changed before alias finalization.")
-        move_nightly_ref(client, config, None if expected == "none" else expected)
+        if state_key(beta_state(current, beta_ref(client))) != state_key(state):
+            raise PublishError("Beta intent changed before alias finalization.")
+        move_beta_ref(client, config, None if expected == "none" else expected)
         verify_subset(client, release, config.identity, config.manifest)
         current = client.request("GET", f"/releases/{release['id']}")
-        current_state = nightly_state(current, nightly_ref(client))
-        if state_key(current_state) != state_key(state) or nightly_ref(client) != config.commit:
-            raise PublishError("Nightly intent changed before completion.")
+        current_state = beta_state(current, beta_ref(client))
+        if state_key(current_state) != state_key(state) or beta_ref(client) != config.commit:
+            raise PublishError("Beta intent changed before completion.")
         body = TRANSITION.sub("", current["body"]).strip()
-        release = client.request("PATCH", f"/releases/{release['id']}", body={"tag_name": "nightly", "body": body, "draft": False,
-            "name": "Nightly", "prerelease": True, "make_latest": "false", "target_commitish": config.commit})
-    state = nightly_state(release, nightly_ref(client))
-    if state["draft"] or state["transition"] or (state["commit"], state["build"], state["identity"]) != (config.commit, config.nightly_id, config.identity):
-        raise PublishError("Nightly completion was not confirmed.")
+        release = client.request("PATCH", f"/releases/{release['id']}", body={"tag_name": "beta", "body": body, "draft": False,
+            "name": "Beta", "prerelease": True, "make_latest": "false", "target_commitish": config.commit})
+    state = beta_state(release, beta_ref(client))
+    if state["draft"] or state["transition"] or (state["commit"], state["build"], state["identity"]) != (config.commit, config.beta_id, config.identity):
+        raise PublishError("Beta completion was not confirmed.")
     verify_subset(client, release, config.identity, config.manifest)
-    retire_nightly_assets(client, config, release)
+    retire_beta_assets(client, config, release)
 
 
-def retire_nightly_assets(client, config, release):
-    if config.channel != "nightly":
+def retire_beta_assets(client, config, release):
+    if config.channel != "beta":
         raise PublishError("Tagged release assets can never be retired by this publisher.")
     current_names = payload_names(config.identity) | {config.manifest, *update_names(config.identity)}
     for name, value in assets(client, release).items():
@@ -807,46 +810,46 @@ def retire_nightly_assets(client, config, release):
         if value.get("uploader", {}).get("login") != "github-actions[bot]":
             continue
         current = client.request("GET", f"/releases/{release['id']}")
-        state = nightly_state(current, nightly_ref(client))
-        if state["draft"] or state["transition"] or (state["commit"], state["build"], state["identity"]) != (config.commit, config.nightly_id, config.identity):
-            raise PublishError("Nightly changed before old-asset cleanup; stopped.")
+        state = beta_state(current, beta_ref(client))
+        if state["draft"] or state["transition"] or (state["commit"], state["build"], state["identity"]) != (config.commit, config.beta_id, config.identity):
+            raise PublishError("Beta changed before old-asset cleanup; stopped.")
         fresh = client.request("GET", f"/releases/assets/{value['id']}", missing=True)
         if fresh is None:
             continue
         if any(fresh.get(key) != value.get(key) for key in ("id", "name", "size", "updated_at")):
-            raise PublishError("An old Nightly asset changed before cleanup; left unchanged.")
-        client.nightly_delete_ids.add(value["id"])
+            raise PublishError("An old Beta asset changed before cleanup; left unchanged.")
+        client.beta_delete_ids.add(value["id"])
         client.request("DELETE", f"/releases/assets/{value['id']}")
         if client.request("GET", f"/releases/assets/{value['id']}", missing=True) is not None:
-            raise PublishError("Old Nightly asset removal was not confirmed.")
+            raise PublishError("Old Beta asset removal was not confirmed.")
 
 
-def publish_nightly(config, client, files, notes):
-    release = release_for_tag(client, "nightly")
-    ref = nightly_ref(client)
+def publish_beta(config, client, files, notes):
+    release = release_for_tag(client, "beta")
+    ref = beta_ref(client)
     if release is None:
         if config.previous_id is not None or ref is not None:
-            raise PublishError("Prepared Nightly record disappeared or an unowned alias exists; it will not be recreated.")
+            raise PublishError("Prepared Beta record disappeared or an unowned alias exists; it will not be recreated.")
         primary_source(config)
-        initial = transition_marker("new", "", "", None, config.nightly_id)
-        release = client.request("POST", "/releases", body={"tag_name": "nightly", "target_commitish": config.commit,
-            "name": "Nightly", "body": body_for(config, notes, initial), "draft": True,
+        initial = transition_marker("new", "", "", None, config.beta_id)
+        release = client.request("POST", "/releases", body={"tag_name": "beta", "target_commitish": config.commit,
+            "name": "Beta", "body": body_for(config, notes, initial), "draft": True,
             "prerelease": True, "make_latest": "false"})
-        ref = nightly_ref(client)
-    state = nightly_state(release, ref)
+        ref = beta_ref(client)
+    state = beta_state(release, ref)
     if config.previous_id is not None and state["id"] != config.previous_id:
-        raise PublishError("Nightly release record changed since preparation.")
-    same_candidate = (state["commit"], state["build"]) == (config.commit, config.nightly_id)
+        raise PublishError("Beta release record changed since preparation.")
+    same_candidate = (state["commit"], state["build"]) == (config.commit, config.beta_id)
     if same_candidate and not state["initial"]:
         # Retry after a committed body/alias operation: exact bytes establish
         # idempotence, not merely an unchanged source or reusable record ID.
-        finish_nightly(client, config, release, files)
+        finish_beta(client, config, release, files)
         return
     prepared = (config.previous_id, config.previous_sha, config.previous_build, config.previous_ref)
     observed = (state["id"], state["commit"], state["build"], ref)
     initial_retry = same_candidate and state["initial"] and config.previous_id is None
     if not initial_retry and prepared != observed:
-        raise PublishError("Nightly changed since preparation, including another build of the same source.")
+        raise PublishError("Beta changed since preparation, including another build of the same source.")
     if state["transition"] and not state["initial"]:
         # A previous body's complete downloads establish the recorded ownership
         # of an older alias even if that previous alias update was interrupted.
@@ -854,18 +857,18 @@ def publish_nightly(config, client, files, notes):
     upload_files(client, release, files)
     primary_source(config)
     current = client.request("GET", f"/releases/{release['id']}")
-    if state_key(nightly_state(current, nightly_ref(client))) != state_key(state) or nightly_ref(client) != ref:
-        raise PublishError("Nightly changed while candidate downloads were uploaded; existing assets remain intact.")
+    if state_key(beta_state(current, beta_ref(client))) != state_key(state) or beta_ref(client) != ref:
+        raise PublishError("Beta changed while candidate downloads were uploaded; existing assets remain intact.")
     previous = state["commit"] if not state["draft"] else ""
     previous_build = state["build"] if not state["draft"] else ""
     if state["draft"] and state["transition"] and not state["initial"]:
         previous = "" if state["transition"][1] == "none" else state["transition"][1]
         previous_build = "" if state["transition"][2] == "none" else state["transition"][2]
-    intent = transition_marker(state["id"], previous, previous_build, ref, config.nightly_id)
-    release = client.request("PATCH", f"/releases/{release['id']}", body={"tag_name": "nightly", "name": "Nightly",
+    intent = transition_marker(state["id"], previous, previous_build, ref, config.beta_id)
+    release = client.request("PATCH", f"/releases/{release['id']}", body={"tag_name": "beta", "name": "Beta",
         "body": body_for(config, notes, intent), "target_commitish": config.commit,
         "draft": state["draft"], "prerelease": True, "make_latest": "false"})
-    finish_nightly(client, config, release, files)
+    finish_beta(client, config, release, files)
 
 
 def stable_identity(release, version, commit):
@@ -940,7 +943,7 @@ def main():
         notes = notes_for(config)
         if not notes.strip() or len(notes.encode("utf-8")) > 128 * 1024:
             raise PublishError("Publication notes must be nonempty and bounded.")
-        (publish_nightly if config.channel == "nightly" else publish_stable)(config, client, files, notes)
+        (publish_beta if config.channel == "beta" else publish_stable)(config, client, files, notes)
         url = "https://github.com/" + config.repository + "/releases/tag/" + config.tag
         print("Verified GitHub downloads published: " + url)
         if os.environ.get("GITHUB_OUTPUT"):
