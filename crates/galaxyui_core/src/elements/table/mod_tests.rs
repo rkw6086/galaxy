@@ -288,6 +288,29 @@ fn test_approximate_height_with_measured_rows() {
 }
 
 #[test]
+fn fixed_header_leaves_the_full_last_row_reachable() {
+    let state = TableStateHandle::new(10, |_, _| vec![]);
+    let mut inner = state.inner.borrow_mut();
+    inner.fixed_header = true;
+    inner.header_height = Pixels::new(40.);
+    inner.viewport_height = Pixels::new(200.);
+    inner.last_measured_row_index = 9;
+    let mut rows = SumTree::new();
+    for _ in 0..10 {
+        rows.push(TableRowItem {
+            height: Some(Pixels::new(50.)),
+        });
+    }
+    inner.rows = rows;
+    assert_eq!(inner.scroll_top_pixels(), Pixels::zero());
+    inner.scroll_top = inner.max_scroll_offset();
+    // 160px of body are visible, so the viewport starts 40px into row 6.
+    assert_eq!(inner.scroll_top.row_index.0, 6);
+    assert_eq!(inner.scroll_top.offset_from_start, Pixels::new(40.));
+    assert_eq!(inner.scroll_top_pixels(), Pixels::new(340.));
+}
+
+#[test]
 fn test_approximate_height_estimates_unmeasured_rows() {
     let state = TableStateHandle::new(10, |_, _| vec![]);
 

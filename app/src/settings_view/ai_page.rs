@@ -96,7 +96,7 @@ use crate::settings::{
     AIAutoDetectionEnabled, AICommandDenylist, AISettings, AISettingsChangedEvent, AcpEnabled,
     AcpProviderConfig, AgentModeCodingPermissionsType, AgentModeCommandExecutionDenylist,
     AgentModeCommandExecutionPredicate, AgentModeQuerySuggestionsEnabled, BedrockAutoLogin,
-    BedrockEnabled, BedrockModelConfig, CodeSettings, CodebaseContextEnabled, FileBasedMcpEnabled,
+    BedrockEnabled, CodeSettings, CodebaseContextEnabled, FileBasedMcpEnabled,
     GitOperationsAutogenEnabled, IncludeAgentCommandsInHistory, InputSettings,
     IntelligentAutosuggestionsEnabled, LongRunningCommandSubmissionMode, MemoryEnabled,
     NLDInTerminalEnabled, NaturalLanguageAutosuggestionsEnabled, OpenAIModelConfig,
@@ -1311,6 +1311,7 @@ impl AISettingsPageView {
             &LLMPreferences::handle(ctx),
             |me, _, event, ctx| match event {
                 LLMPreferencesEvent::UpdatedAvailableLLMs => {
+                    ctx.notify();
                     Self::refresh_base_model_menu(&me.base_model_dropdown, ctx);
                     Self::refresh_coding_model_menu(&me.coding_model_dropdown, ctx);
                     me.sync_context_window_editor(ctx, false);
@@ -1909,6 +1910,15 @@ impl ProviderConnectionEditor {
     }
 
     fn save_bedrock_provider(&mut self, draft: BedrockProviderDraft, ctx: &mut ViewContext<Self>) {
+        let Some(tested_config) = draft.tested_config else {
+            self.provider_setup_body.update(ctx, |body, ctx| {
+                body.show_connection_error(
+                    "Test the Bedrock connection before saving.".to_owned(),
+                    ctx,
+                );
+            });
+            return;
+        };
         let result = AISettings::handle(ctx).update(ctx, |settings, ctx| -> anyhow::Result<()> {
             settings
                 .bedrock_auth_method
@@ -1930,12 +1940,19 @@ impl ProviderConnectionEditor {
             settings
                 .bedrock_secret_access_key
                 .set_value(draft.secret_access_key, ctx)?;
-            settings.bedrock_models.set_value(draft.models, ctx)?;
+            settings
+                .bedrock_models
+                .set_value(draft.models.clone(), ctx)?;
             settings
                 .bedrock_connection_name
                 .set_value(draft.name.clone(), ctx)?;
             settings.bedrock_enabled.set_value(true, ctx)
         });
+        if result.is_ok() {
+            LLMPreferences::handle(ctx).update(ctx, |preferences, ctx| {
+                preferences.apply_bedrock_setup(tested_config, &draft.models, ctx);
+            });
+        }
         self.finish_save(draft.name, result, ctx);
     }
 
@@ -3531,9 +3548,8 @@ impl TypedActionView for AISettingsPageView {
                 self.begin_inline_bedrock_setup(ctx);
             }
             AISettingsPageAction::RefreshBedrockModels => {
-                self.begin_inline_bedrock_setup(ctx);
-                self.provider_setup_body(ctx).update(ctx, |body, ctx| {
-                    body.handle_action(&ProviderSetupViewAction::Next, ctx);
+                LLMPreferences::handle(ctx).update(ctx, |preferences, ctx| {
+                    preferences.refresh_bedrock_models(ctx);
                 });
             }
             AISettingsPageAction::RemoveBedrockProvider => {
@@ -7085,15 +7101,39 @@ impl ProviderSettingsWidget {
 
     fn render_bedrock_model_catalog(
         &self,
-        models: &[BedrockModelConfig],
+        app: &AppContext,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
+        let settings = AISettings::as_ref(app);
+        let preferences = LLMPreferences::as_ref(app);
+        let status = |message: &str| {
+            Text::new(
+                message.to_owned(),
+                appearance.ui_font_family(),
+                CONTENT_FONT_SIZE,
+            )
+            .with_color(appearance.theme().nonactive_ui_text_color().into())
+            .soft_wrap(true)
+            .finish()
+        };
+        if !*settings.bedrock_enabled.value() {
+            return status("Enable Bedrock to use its models.");
+        }
+        if preferences.bedrock_refresh_pending() {
+            return status("Checking AWS model access…");
+        }
+        if let Some(message) = preferences.bedrock_discovery_error() {
+            return status(message);
+        }
+        let models: Vec<_> = settings
+            .bedrock_models
+            .value()
+            .iter()
+            .filter(|model| preferences.bedrock_model_is_verified(model, app))
+            .cloned()
+            .collect();
         if models.is_empty() {
-            return Self::render_model_catalog(
-                Vec::new(),
-                "No Bedrock models passed AWS access checks.",
-                appearance,
-            );
+            return status("Choose Refresh models to verify AWS access for this connection.");
         }
         let switches = models
             .iter()
@@ -7105,7 +7145,6 @@ impl ProviderSettingsWidget {
                     .clone()
             })
             .collect::<Vec<_>>();
-        let models = models.to_vec();
         model_catalog_table(
             self.bedrock_model_table_state.clone(),
             self.bedrock_model_table_scroll_state.clone(),
@@ -7159,11 +7198,7 @@ impl ProviderSettingsWidget {
                     .and_then(|metadata| metadata.context_window_tokens)
                     .map(|tokens| tokens.to_string())
                     .unwrap_or_else(|| "Unknown".to_owned());
-                let details = if !LLMPreferences::as_ref(app)
-                    .bedrock_model_is_verified(&model.model_id, app)
-                {
-                    "Awaiting AWS access verification"
-                } else if model.vision_supported {
+                let details = if model.vision_supported {
                     "Images"
                 } else {
                     "Text"
@@ -7341,39 +7376,42 @@ impl ProviderSettingsWidget {
                 ctx.dispatch_typed_action(AISettingsPageAction::ToggleBedrockEnabled);
             })
             .finish();
+        let mut actions = Flex::row().with_spacing(8.);
+        if enabled && !LLMPreferences::as_ref(app).bedrock_refresh_pending() {
+            actions.add_child(ChildView::new(&self.bedrock_refresh_button).finish());
+        }
+        actions.add_child(ChildView::new(&self.bedrock_edit_button).finish());
+        actions.add_child(ChildView::new(&self.bedrock_remove_button).finish());
         let header = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
-                Flex::column()
-                    .with_spacing(4.)
-                    .with_child(
-                        Text::new(
-                            title.to_string(),
-                            appearance.ui_font_family(),
-                            appearance.header_font_size(),
-                        )
-                        .with_color(appearance.theme().active_ui_text_color().into())
-                        .with_style(Properties::default().weight(Weight::Bold))
-                        .finish(),
-                    )
-                    .with_child(
-                        Text::new(description, appearance.ui_font_family(), CONTENT_FONT_SIZE)
-                            .with_color(appearance.theme().nonactive_ui_text_color().into())
-                            .soft_wrap(true)
+                Shrinkable::new(
+                    1.,
+                    Flex::column()
+                        .with_spacing(4.)
+                        .with_child(
+                            Text::new(
+                                title.to_string(),
+                                appearance.ui_font_family(),
+                                appearance.header_font_size(),
+                            )
+                            .with_color(appearance.theme().active_ui_text_color().into())
+                            .with_style(Properties::default().weight(Weight::Bold))
                             .finish(),
-                    )
-                    .finish(),
+                        )
+                        .with_child(
+                            Text::new(description, appearance.ui_font_family(), CONTENT_FONT_SIZE)
+                                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                                .soft_wrap(true)
+                                .finish(),
+                        )
+                        .finish(),
+                )
+                .finish(),
             )
-            .with_child(
-                Flex::row()
-                    .with_spacing(8.)
-                    .with_child(ChildView::new(&self.bedrock_refresh_button).finish())
-                    .with_child(ChildView::new(&self.bedrock_edit_button).finish())
-                    .with_child(ChildView::new(&self.bedrock_remove_button).finish())
-                    .finish(),
-            )
+            .with_child(actions.finish())
             .finish();
         Container::new(
             Flex::column()
@@ -7395,10 +7433,7 @@ impl ProviderSettingsWidget {
                         )
                         .finish(),
                 )
-                .with_child(self.render_bedrock_model_catalog(
-                    AISettings::as_ref(app).bedrock_models.value(),
-                    appearance,
-                ))
+                .with_child(self.render_bedrock_model_catalog(app, appearance))
                 .finish(),
         )
         .with_padding(Padding::uniform(16.))
@@ -7683,33 +7718,32 @@ impl SettingsWidget for ProviderSettingsWidget {
             ProviderSetupProviderType::Bedrock => {
                 if is_setup_visible {
                     column.add_child(Self::render_inline_setup(appearance, view));
-                }
-
-                let bedrock_cards = if settings.bedrock_models.value().is_empty() {
-                    Vec::new()
                 } else {
-                    vec![self.render_bedrock_provider_card(
-                        settings.bedrock_connection_name.value().as_str(),
-                        "Use AWS credentials to access Bedrock foundation models directly.",
-                        *settings.bedrock_enabled.value(),
-                        appearance,
-                        app,
-                    )]
-                };
-                let bedrock_add_button =
-                    if !is_setup_visible && settings.bedrock_models.value().is_empty() {
+                    let bedrock_cards = if settings.bedrock_models.value().is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![self.render_bedrock_provider_card(
+                            settings.bedrock_connection_name.value().as_str(),
+                            "Use AWS credentials to access Bedrock foundation models directly.",
+                            *settings.bedrock_enabled.value(),
+                            appearance,
+                            app,
+                        )]
+                    };
+                    let bedrock_add_button = if settings.bedrock_models.value().is_empty() {
                         Some(&self.bedrock_add_button)
                     } else {
                         None
                     };
-                column.add_child(Self::render_provider_section(
-                    "Bedrock",
-                    "Use AWS Bedrock credentials and discovered Bedrock foundation models.",
-                    bedrock_add_button,
-                    bedrock_cards,
-                    "No Bedrock provider configured.",
-                    appearance,
-                ));
+                    column.add_child(Self::render_provider_section(
+                        "Bedrock",
+                        "Use AWS Bedrock credentials and discovered Bedrock foundation models.",
+                        bedrock_add_button,
+                        bedrock_cards,
+                        "No Bedrock provider configured.",
+                        appearance,
+                    ));
+                }
             }
             ProviderSetupProviderType::Acp => {
                 if is_setup_visible {

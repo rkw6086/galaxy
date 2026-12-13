@@ -4,8 +4,8 @@ use galaxyui::elements::{
     Border, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Flex, FormattedTextElement, Hoverable, MainAxisAlignment,
     MainAxisSize, MouseStateHandle, Padding, ParentElement, Radius, RowBackground,
-    ScrollStateHandle, Scrollable, ScrollableElement, ScrollbarWidth, Table, TableColumnWidth,
-    TableConfig, TableHeader, TableStateHandle, TableVerticalSizing, Text,
+    ScrollStateHandle, Scrollable, ScrollableElement, ScrollbarWidth, Shrinkable, Table,
+    TableColumnWidth, TableConfig, TableHeader, TableStateHandle, TableVerticalSizing, Text,
 };
 use galaxyui::fonts::{Properties, Weight};
 use galaxyui::platform::Cursor;
@@ -55,7 +55,7 @@ pub(super) fn model_catalog_table(
             outer_border: true,
             column_dividers: false,
             row_dividers: true,
-            cell_padding: 12.,
+            cell_padding: 8.,
             header_background: appearance.theme().surface_2().into(),
             row_background: RowBackground::uniform(appearance.theme().surface_1().into()),
             fixed_header: true,
@@ -72,7 +72,6 @@ pub(super) fn model_catalog_table(
             appearance.theme().active_ui_detail().into(),
             appearance.theme().surface_1().into(),
         )
-        .with_overlayed_scrollbar()
         .finish(),
     )
     .with_max_height(360.)
@@ -175,6 +174,7 @@ pub struct BedrockProviderDraft {
     pub access_key_id: String,
     pub secret_access_key: String,
     pub models: Vec<BedrockModelConfig>,
+    pub(super) tested_config: Option<crate::ai::provider::client::BedrockClientConfig>,
 }
 
 impl BedrockProviderDraft {
@@ -191,6 +191,7 @@ impl BedrockProviderDraft {
             access_key_id: settings.bedrock_access_key_id.value().clone(),
             secret_access_key: settings.bedrock_secret_access_key.value().clone(),
             models: settings.bedrock_models.value().clone(),
+            tested_config: None,
         }
     }
 }
@@ -531,6 +532,7 @@ impl ProviderSetupView {
                 access_key_id: String::new(),
                 secret_access_key: String::new(),
                 models: Vec::new(),
+                tested_config: None,
             },
             draft_acp: AcpProviderDraft {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -677,6 +679,7 @@ impl ProviderSetupView {
             access_key_id: String::new(),
             secret_access_key: String::new(),
             models: Vec::new(),
+            tested_config: None,
         };
         self.draft_acp = AcpProviderDraft {
             id: uuid::Uuid::new_v4().to_string(),
@@ -1091,10 +1094,7 @@ impl ProviderSetupView {
                         || (self.provider_type == ProviderSetupProviderType::Anthropic
                             && !self.is_configure_valid()),
                 ),
-                ProviderSetupProviderType::Bedrock => (
-                    "Save",
-                    self.draft_name.trim().is_empty() || self.draft_bedrock.models.is_empty(),
-                ),
+                ProviderSetupProviderType::Bedrock => ("Save", !self.can_save_bedrock()),
                 ProviderSetupProviderType::Acp => ("Save", self.draft_name.trim().is_empty()),
             },
         };
@@ -1203,6 +1203,16 @@ impl ProviderSetupView {
         }
     }
 
+    fn can_save_bedrock(&self) -> bool {
+        !self.draft_name.trim().is_empty()
+            && self.has_model_catalog()
+            && self
+                .draft_bedrock
+                .models
+                .iter()
+                .any(|model| model.access_verified && model.enabled)
+    }
+
     fn bedrock_client_config(&self) -> crate::ai::provider::client::BedrockClientConfig {
         crate::ai::provider::client::BedrockClientConfig {
             auth_method: self.draft_bedrock.auth_method,
@@ -1236,13 +1246,17 @@ impl ProviderSetupView {
                 let config = self.bedrock_client_config();
                 let requested_config = config.clone();
                 let generation = self.acp_discovery_generation;
-                let verification_generation = LLMPreferences::handle(ctx)
-                    .update(ctx, |preferences, _| {
-                        preferences.begin_bedrock_verification()
-                    });
+                self.draft_bedrock.tested_config = None;
+                let login = crate::ai::provider::authentication::discovery_login(
+                    &config,
+                    self.draft_bedrock.auto_login,
+                    &self.draft_bedrock.auth_refresh_command,
+                    ctx,
+                );
                 ctx.spawn(
                     async move {
-                        crate::ai::provider::discovery::discover_available_models(config).await
+                        crate::ai::provider::discovery::discover_available_models(config, login)
+                            .await
                     },
                     move |me, result, ctx| {
                         if generation != me.acp_discovery_generation
@@ -1253,45 +1267,34 @@ impl ProviderSetupView {
                             return;
                         }
                         match result {
-                        Ok(discovery) => {
-                            for record in discovery.records {
-                                crate::ai::remote_logging::log_view_event(ctx, record);
+                            Ok(discovery) => {
+                                for record in discovery.records {
+                                    crate::ai::remote_logging::log_view_event(ctx, record);
+                                }
+                                if discovery.models.is_empty() {
+                                    me.discovery_state = DiscoveryState::Failed(
+                                        crate::ai::provider::discovery::NO_AVAILABLE_MODELS
+                                            .to_owned(),
+                                    );
+                                } else {
+                                    // Cancelling setup must leave the active picker untouched.
+                                    me.draft_bedrock.tested_config = Some(requested_config);
+                                    me.model_table_state.scroll_to_row(0, None);
+                                    me.draft_bedrock.models =
+                                        crate::ai::provider::discovery::preserve_model_toggles(
+                                            &me.draft_bedrock.models,
+                                            discovery.models,
+                                        );
+                                    me.sync_model_switches(ctx);
+                                    me.discovery_state = DiscoveryState::Idle;
+                                    me.step = ProviderSetupStep::Models;
+                                    ctx.focus(&me.name_editor);
+                                }
                             }
-                            let models = discovery.models;
-                            let accepted = LLMPreferences::handle(ctx).update(ctx, |preferences, ctx| {
-                                preferences.record_bedrock_verification(
-                                    verification_generation,
-                                    requested_config,
-                                    &models,
-                                    ctx,
-                                )
-                            });
-                            if !accepted {
-                                me.discovery_state = DiscoveryState::Failed(
-                                    "A newer Bedrock connection test superseded this result. Retry the test.".to_owned(),
-                                );
-                                me.update_next_button(ctx);
-                                ctx.notify();
-                                return;
-                            }
-                            me.draft_bedrock.models =
-                                crate::ai::provider::discovery::preserve_model_toggles(
-                                    &me.draft_bedrock.models,
-                                    models,
-                                );
-                            me.sync_model_switches(ctx);
-                            me.discovery_state = DiscoveryState::Idle;
-                            me.step = ProviderSetupStep::Models;
-                            me.update_next_button(ctx);
-                            ctx.focus(&me.name_editor);
-                            ctx.notify();
+                            Err(error) => me.discovery_state = DiscoveryState::Failed(error),
                         }
-                        Err(error) => {
-                            me.discovery_state = DiscoveryState::Failed(error);
-                            me.update_next_button(ctx);
-                            ctx.notify();
-                        }
-                        }
+                        me.update_next_button(ctx);
+                        ctx.notify();
                     },
                 );
                 return;
@@ -1414,6 +1417,39 @@ impl ProviderSetupView {
         );
         self.update_next_button(ctx);
         ctx.notify();
+    }
+
+    fn bedrock_option(
+        appearance: &Appearance,
+        toggle: Box<dyn Element>,
+        title: &str,
+        description: &str,
+    ) -> Box<dyn Element> {
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(10.)
+            .with_child(toggle)
+            .with_child(
+                Shrinkable::new(
+                    1.,
+                    Flex::column()
+                        .with_spacing(3.)
+                        .with_child(Self::render_label(appearance, title))
+                        .with_child(
+                            Text::new(
+                                description.to_owned(),
+                                appearance.ui_font_family(),
+                                INPUT_FONT_SIZE,
+                            )
+                            .with_color(appearance.theme().nonactive_ui_text_color().into())
+                            .soft_wrap(true)
+                            .finish(),
+                        )
+                        .finish(),
+                )
+                .finish(),
+            )
+            .finish()
     }
 
     fn render_label(appearance: &Appearance, label: &str) -> Box<dyn galaxyui::Element> {
@@ -1888,7 +1924,8 @@ impl ProviderSetupView {
                                 "Login command",
                                 &self.bedrock_refresh_command_editor,
                             ));
-                            children.push(
+                            children.push(Self::bedrock_option(
+                                appearance,
                                 appearance
                                     .ui_builder()
                                     .switch(self.bedrock_auto_login_toggle.clone())
@@ -1900,7 +1937,9 @@ impl ProviderSetupView {
                                         );
                                     })
                                     .finish(),
-                            );
+                                "Sign in automatically when AWS SSO expires",
+                                "Complete sign-in in your browser if AWS asks for confirmation.",
+                            ));
                         }
                     }
                     BedrockAuthMethod::StaticKeys => {
@@ -1921,7 +1960,8 @@ impl ProviderSetupView {
                     "AWS region",
                     &self.bedrock_region_editor,
                 ));
-                children.push(
+                children.push(Self::bedrock_option(
+                    appearance,
                     appearance
                         .ui_builder()
                         .switch(self.bedrock_cross_region_toggle.clone())
@@ -1933,7 +1973,9 @@ impl ProviderSetupView {
                             );
                         })
                         .finish(),
-                );
+                    "Use cross-region inference profiles",
+                    "AWS may route model requests to another region.",
+                ));
             }
             ProviderSetupProviderType::Acp => {
                 children.push(
@@ -2211,7 +2253,16 @@ impl ProviderSetupView {
 
     fn render_models(&self, appearance: &Appearance) -> Box<dyn galaxyui::Element> {
         if self.provider_type == ProviderSetupProviderType::Bedrock {
-            let models = self.draft_bedrock.models.clone();
+            // Keep the original indices for toggle actions. Preserved preferences
+            // for unavailable models must not appear as live catalog entries.
+            let models: Vec<_> = self
+                .draft_bedrock
+                .models
+                .iter()
+                .cloned()
+                .enumerate()
+                .filter(|(_, model)| model.access_verified)
+                .collect();
             let switches = self.bedrock_model_switches.clone();
             let table = model_catalog_table(
                 self.model_table_state.clone(),
@@ -2219,7 +2270,8 @@ impl ProviderSetupView {
                 models.len(),
                 move |index, app| {
                     let appearance = Appearance::as_ref(app);
-                    let model = &models[index];
+                    let (original_index, model) = &models[index];
+                    let index = *original_index;
                     let text = |value: String| {
                         Text::new(value, appearance.ui_font_family(), 11.)
                             .with_color(appearance.theme().nonactive_ui_text_color().into())
@@ -2262,9 +2314,9 @@ impl ProviderSetupView {
             );
             return Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(12.)
                 .with_child(self.render_input(appearance, "Connection name", &self.name_editor))
-                .with_child(Text::new("Only models passing AWS agreement, authorization, entitlement, and region checks are offered. Choose which models Galaxy should enable.", appearance.ui_font_family(), INPUT_FONT_SIZE)
+                .with_child(Text::new("These models passed AWS access checks. Enable at least one model to save the connection.", appearance.ui_font_family(), INPUT_FONT_SIZE)
                     .with_color(appearance.theme().nonactive_ui_text_color().into()).soft_wrap(true).finish())
-                .with_child(self.render_model_table(appearance, vec![table], 0.)).finish();
+                .with_child(table).finish();
         }
         if self.provider_type == ProviderSetupProviderType::Acp {
             let option_rows = self
@@ -2368,7 +2420,6 @@ impl ProviderSetupView {
             },
             appearance,
         );
-        let table = self.render_model_table(appearance, vec![table], 0.);
 
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -2446,9 +2497,18 @@ impl ProviderSetupView {
                     && (!self.draft_acp.agent_id.eq_ignore_ascii_case("custom")
                         || !self.draft_acp.command.trim().is_empty())
             }
-            ProviderSetupProviderType::ChatGPTSubscription | ProviderSetupProviderType::Bedrock => {
-                true
-            }
+            ProviderSetupProviderType::ChatGPTSubscription => true,
+            ProviderSetupProviderType::Bedrock => match self.draft_bedrock.auth_method {
+                BedrockAuthMethod::Sso => {
+                    !self.draft_bedrock.auto_login
+                        || !self.draft_bedrock.auth_refresh_command.trim().is_empty()
+                }
+                BedrockAuthMethod::StaticKeys => {
+                    !self.draft_bedrock.access_key_id.trim().is_empty()
+                        && !self.draft_bedrock.secret_access_key.trim().is_empty()
+                }
+                BedrockAuthMethod::Profile => true,
+            },
         }
     }
 
@@ -2460,7 +2520,14 @@ impl ProviderSetupView {
             | ProviderSetupProviderType::Anthropic
             | ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI => !self.draft_models.is_empty(),
-            ProviderSetupProviderType::Bedrock => !self.draft_bedrock.models.is_empty(),
+            ProviderSetupProviderType::Bedrock => {
+                self.draft_bedrock.tested_config.as_ref() == Some(&self.bedrock_client_config())
+                    && self
+                        .draft_bedrock
+                        .models
+                        .iter()
+                        .any(|model| model.access_verified)
+            }
             ProviderSetupProviderType::Acp => !self.draft_acp.config_options.is_empty(),
         }
     }
@@ -2689,8 +2756,7 @@ impl TypedActionView for ProviderSetupView {
                         });
                     }
                     ProviderSetupProviderType::Bedrock => {
-                        if self.draft_name.trim().is_empty() || self.draft_bedrock.models.is_empty()
-                        {
+                        if !self.can_save_bedrock() {
                             return;
                         }
                         let mut draft = self.draft_bedrock.clone();
@@ -2809,7 +2875,7 @@ impl TypedActionView for ProviderSetupView {
                 if self.draft_bedrock.profile != *profile {
                     self.draft_bedrock.profile = profile.clone();
                     self.draft_bedrock.region.clear();
-                    self.draft_bedrock.models.clear();
+                    self.draft_bedrock.tested_config = None;
                     self.discovery_state = DiscoveryState::Idle;
                     self.bedrock_region_editor.update(ctx, |editor, ctx| {
                         editor.system_reset_buffer_text("", ctx);
@@ -2846,6 +2912,7 @@ impl TypedActionView for ProviderSetupView {
             }
             ProviderSetupViewAction::ToggleBedrockAutoLogin => {
                 self.draft_bedrock.auto_login = !self.draft_bedrock.auto_login;
+                self.update_next_button(ctx);
                 ctx.notify();
             }
         }

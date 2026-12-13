@@ -1644,7 +1644,7 @@ define_settings_group!(AISettings, settings: [
         toml_path: "ai.bedrock.region",
         description: "AWS region for Bedrock API calls. Leave empty to auto-detect from profile.",
     }
-    // Whether to automatically add cross-region inference prefixes to model IDs.
+    // Use AWS inference profiles that may route requests to another region.
     bedrock_cross_region_inference: BedrockCrossRegionInference {
         type: bool,
         default: true,
@@ -1652,7 +1652,7 @@ define_settings_group!(AISettings, settings: [
         sync_to_cloud: SyncToCloud::Never,
         private: false,
         toml_path: "ai.bedrock.cross_region_inference",
-        description: "Whether to automatically add cross-region inference prefixes to model IDs.",
+        description: "Use AWS inference profiles that may route requests to another region.",
     }
     // Cached Bedrock models that passed foundation-model availability checks.
     bedrock_models: BedrockModels {

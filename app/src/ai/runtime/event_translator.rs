@@ -576,7 +576,22 @@ impl RuntimeResponseTranslator {
     ) -> Vec<ResponseEvent> {
         let mut events = Vec::new();
         self.initialize(&mut events);
-        let reason = if source
+        // Rig also classifies IAM denials as authentication errors. A new
+        // SSO session cannot grant permission to invoke a model.
+        let bedrock_access_denied = matches!(
+            self.authentication_target.as_ref(),
+            Some((api::LlmProvider::AwsBedrock, _))
+        ) && source.is_some_and(|error| {
+            let message = error.message.to_ascii_lowercase();
+            message.contains("accessdenied")
+                || message.contains("access denied")
+                || message.contains("not authorized to perform")
+        });
+        let reason = if bedrock_access_denied {
+            stream_finished::Reason::InternalError(stream_finished::InternalError {
+                message: "AWS denied access to this Bedrock model. Check model access, region and IAM permissions for the selected profile.".to_owned(),
+            })
+        } else if source
             .is_some_and(|error| error.kind == galaxy_agent_core::AgentErrorKind::Authentication)
         {
             stream_finished::Reason::InvalidApiKey(stream_finished::InvalidApiKey {

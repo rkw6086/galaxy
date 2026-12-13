@@ -696,11 +696,12 @@ pub struct LLMPreferences {
     #[cfg(not(target_family = "wasm"))]
     chatgpt_subscription_models_refresh_in_flight: bool,
     bedrock_models_refresh_in_flight: bool,
+    bedrock_discovery_error: Option<String>,
     bedrock_verification_generation: u64,
     #[cfg(not(target_family = "wasm"))]
     bedrock_verified_config: Option<super::provider::client::BedrockClientConfig>,
     #[cfg(not(target_family = "wasm"))]
-    bedrock_verified_model_ids: HashSet<String>,
+    bedrock_verified_routes: HashMap<String, String>,
     /// External defaults are read once at startup, never during settings updates.
     #[cfg(not(target_family = "wasm"))]
     bedrock_default_model_id: Option<String>,
@@ -893,11 +894,12 @@ impl LLMPreferences {
             #[cfg(not(target_family = "wasm"))]
             chatgpt_subscription_models_refresh_in_flight: false,
             bedrock_models_refresh_in_flight: false,
+            bedrock_discovery_error: None,
             bedrock_verification_generation: 0,
             #[cfg(not(target_family = "wasm"))]
             bedrock_verified_config: None,
             #[cfg(not(target_family = "wasm"))]
-            bedrock_verified_model_ids: HashSet::new(),
+            bedrock_verified_routes: HashMap::new(),
             #[cfg(not(target_family = "wasm"))]
             bedrock_default_model_id: ExternalBedrockConfig::load().anthropic_model,
             #[cfg(not(target_family = "wasm"))]
@@ -935,7 +937,7 @@ impl LLMPreferences {
     }
 
     #[cfg(not(target_family = "wasm"))]
-    fn refresh_bedrock_models(&mut self, ctx: &mut ModelContext<Self>) {
+    pub(crate) fn refresh_bedrock_models(&mut self, ctx: &mut ModelContext<Self>) {
         if self.bedrock_models_refresh_in_flight {
             return;
         }
@@ -946,14 +948,19 @@ impl LLMPreferences {
         self.bedrock_models_refresh_in_flight = true;
         let generation = self.begin_bedrock_verification();
         let config = bedrock_discovery_config(settings);
+        let automatic = *settings.bedrock_auto_login.value();
+        let command = settings.bedrock_auth_refresh_command.value().clone();
+        let login =
+            super::provider::authentication::discovery_login(&config, automatic, &command, ctx);
         let revision = super::provider::authentication::connection_revision(ctx);
         let requested_config = config.clone();
-        self.bedrock_verified_config = None;
-        self.bedrock_verified_model_ids.clear();
-        self.inject_bedrock_models(ctx);
+        self.bedrock_discovery_error = None;
+        ctx.emit(LLMPreferencesEvent::UpdatedAvailableLLMs);
 
         let _ = ctx.spawn(
-            async move { crate::ai::provider::discovery::discover_available_models(config).await },
+            async move {
+                crate::ai::provider::discovery::discover_available_models(config, login).await
+            },
             move |me, result, ctx| {
                 let result = result.map(|discovery| {
                     for record in discovery.records {
@@ -961,55 +968,81 @@ impl LLMPreferences {
                     }
                     discovery.models
                 });
+                if me.bedrock_verification_generation != generation {
+                    return;
+                }
                 me.bedrock_models_refresh_in_flight = false;
-                if me.bedrock_verification_generation != generation
-                    || super::provider::authentication::connection_revision(ctx) != revision
+                if super::provider::authentication::connection_revision(ctx) != revision
+                    || !*AISettings::as_ref(ctx).bedrock_enabled.value()
+                    || bedrock_discovery_config(AISettings::as_ref(ctx)) != requested_config
                 {
+                    ctx.emit(LLMPreferencesEvent::UpdatedAvailableLLMs);
                     return;
                 }
-                if !*AISettings::as_ref(ctx).bedrock_enabled.value() {
-                    return;
-                }
-                if bedrock_discovery_config(AISettings::as_ref(ctx)) != requested_config {
-                    return;
-                }
-                match result {
-                    Ok(models) => {
-                        // Verification belongs to this live connection, not serialized settings.
-                        me.bedrock_verified_model_ids =
-                            models.iter().map(|model| model.model_id.clone()).collect();
-                        me.bedrock_verified_config = Some(requested_config);
-                        AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                            let models = super::provider::discovery::preserve_model_toggles(
-                                settings.bedrock_models.value(),
-                                models,
-                            );
-                            if let Err(error) = settings.bedrock_models.set_value(models, ctx) {
-                                log::warn!(
-                                    "[bedrock] Failed to persist discovered models: {error}"
-                                );
-                            }
-                        });
-                        me.inject_bedrock_models(ctx);
-                        me.ensure_default_model_present();
-                        ctx.emit(LLMPreferencesEvent::UpdatedAvailableLLMs);
-                    }
+                let models = match result {
+                    Ok(models) => models,
                     Err(error) => {
-                        log::warn!("[bedrock] Startup model discovery unavailable: {error}");
+                        log::warn!("[bedrock] Model discovery unavailable: {error}");
+                        me.bedrock_discovery_error = Some(error);
+                        Vec::new()
                     }
+                };
+                // Only a successful, nonempty discovery updates preferences.
+                // A failed check must not authorize cached models.
+                if !models.is_empty() {
+                    AISettings::handle(ctx).update(ctx, |settings, ctx| {
+                        let merged = super::provider::discovery::preserve_model_toggles(
+                            settings.bedrock_models.value(),
+                            models.clone(),
+                        );
+                        if let Err(error) = settings.bedrock_models.set_value(merged, ctx) {
+                            log::warn!("[bedrock] Failed to persist discovered models: {error}");
+                            me.bedrock_discovery_error =
+                                Some("Could not save Bedrock models.".to_owned());
+                        }
+                    });
+                } else if me.bedrock_discovery_error.is_none() {
+                    me.bedrock_discovery_error =
+                        Some(super::provider::discovery::NO_AVAILABLE_MODELS.to_owned());
                 }
+                me.record_bedrock_verification(generation, requested_config, &models, ctx);
             },
         );
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn begin_bedrock_verification(&mut self) -> u64 {
+    pub(crate) fn bedrock_refresh_pending(&self) -> bool {
+        self.bedrock_models_refresh_in_flight
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn bedrock_discovery_error(&self) -> Option<&str> {
+        self.bedrock_discovery_error.as_deref()
+    }
+
+    /// Commit the tested draft only after the settings write succeeds. A
+    /// pending startup check must never overwrite the newly saved connection.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn apply_bedrock_setup(
+        &mut self,
+        config: super::provider::client::BedrockClientConfig,
+        models: &[BedrockModelConfig],
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let generation = self.begin_bedrock_verification();
+        self.bedrock_models_refresh_in_flight = false;
+        self.bedrock_discovery_error = None;
+        self.record_bedrock_verification(generation, config, models, ctx);
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn begin_bedrock_verification(&mut self) -> u64 {
         self.bedrock_verification_generation += 1;
         self.bedrock_verification_generation
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn record_bedrock_verification(
+    fn record_bedrock_verification(
         &mut self,
         generation: u64,
         config: super::provider::client::BedrockClientConfig,
@@ -1019,8 +1052,11 @@ impl LLMPreferences {
         if self.bedrock_verification_generation != generation {
             return false;
         }
-        self.bedrock_verified_model_ids =
-            models.iter().map(|model| model.model_id.clone()).collect();
+        self.bedrock_verified_routes = models
+            .iter()
+            .filter(|model| model.access_verified && !model.invocation_model_id.is_empty())
+            .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
+            .collect();
         self.bedrock_verified_config = Some(config);
         self.inject_bedrock_models(ctx);
         self.ensure_default_model_present();
@@ -1029,10 +1065,40 @@ impl LLMPreferences {
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn bedrock_model_is_verified(&self, model_id: &str, ctx: &AppContext) -> bool {
-        self.bedrock_verified_config.as_ref()
-            == Some(&bedrock_discovery_config(AISettings::as_ref(ctx)))
-            && self.bedrock_verified_model_ids.contains(model_id)
+    pub(crate) fn bedrock_model_is_verified(
+        &self,
+        model: &BedrockModelConfig,
+        ctx: &AppContext,
+    ) -> bool {
+        // Check by reference: catalog rows are rendered on every scroll and
+        // must not clone the full connection (including keys) for each model.
+        let settings = AISettings::as_ref(ctx);
+        self.bedrock_verified_config.as_ref().is_some_and(|config| {
+            config.auth_method == *settings.bedrock_auth_method.value()
+                && config.profile == *settings.bedrock_profile.value()
+                && config.region == *settings.bedrock_region.value()
+                && config.cross_region_inference == *settings.bedrock_cross_region_inference.value()
+                && config.access_key_id == *settings.bedrock_access_key_id.value()
+                && config.secret_access_key == *settings.bedrock_secret_access_key.value()
+        }) && self.bedrock_verified_routes.get(&model.model_id) == Some(&model.invocation_model_id)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn bedrock_selection_id(&self, id: &str, settings: &AISettings) -> String {
+        let region = settings.bedrock_region.value();
+        let mut selection =
+            if *settings.bedrock_cross_region_inference.value() && !region.is_empty() {
+                super::provider::models::apply_cross_region_prefix(id, region)
+            } else {
+                id.to_owned()
+            };
+        // A LiteLLM gateway can publish the same ID as direct Bedrock. Keep
+        // its existing selection, and qualify only the conflicting picker key.
+        // The wire ID always comes from the verified AWS catalog entry.
+        while self.openai_provider_routing.contains_key(&selection) {
+            selection = format!("galaxy:bedrock/{selection}");
+        }
+        selection
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -1061,16 +1127,8 @@ impl LLMPreferences {
         // Bedrock models are populated only by the control-plane discovery
         // flow. Never fall back to a static catalog or external config here.
         let discovered_models = settings.bedrock_models.value();
-        let region = settings.bedrock_region.value();
-        let cross_region = *settings.bedrock_cross_region_inference.value();
-        let connection_is_verified =
-            self.bedrock_verified_config.as_ref() == Some(&bedrock_discovery_config(settings));
-
         for model in discovered_models {
-            if !model.enabled
-                || !connection_is_verified
-                || !self.bedrock_verified_model_ids.contains(&model.model_id)
-            {
+            if !model.enabled || !self.bedrock_model_is_verified(model, ctx) {
                 continue;
             }
             let metadata = model_metadata(&model.model_id);
@@ -1084,11 +1142,7 @@ impl LLMPreferences {
                 continue;
             }
 
-            let model_id = if cross_region && !region.is_empty() {
-                super::provider::models::apply_cross_region_prefix(&model.model_id, region)
-            } else {
-                model.model_id.clone()
-            };
+            let model_id = self.bedrock_selection_id(&model.model_id, settings);
             let context_window = metadata
                 .and_then(|metadata| metadata.context_window_tokens)
                 .map(|tokens| LLMContextWindow {
@@ -1221,6 +1275,26 @@ impl LLMPreferences {
     /// dispatch requests to the correct endpoint per model.
     #[cfg(not(target_family = "wasm"))]
     fn inject_openai_models(&mut self, ctx: &AppContext) {
+        self.rebuild_openai_models(ctx);
+        // Discovery can finish in either order. Reconcile overlapping picker
+        // IDs locally, without triggering another AWS availability sweep.
+        if self
+            .models_by_feature
+            .agent_mode
+            .choices
+            .iter()
+            .any(|model| {
+                model.provider == LLMProvider::Bedrock
+                    && (model.id.as_str().starts_with("galaxy:bedrock/")
+                        || self.openai_provider_routing.contains_key(model.id.as_str()))
+            })
+        {
+            self.inject_bedrock_models(ctx);
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn rebuild_openai_models(&mut self, ctx: &AppContext) {
         use super::openai::client::OpenAIClientConfig;
 
         // Remove any previously injected LiteLLM models

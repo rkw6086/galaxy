@@ -24,6 +24,7 @@ fn bedrock_dispatch_error_from_profile(
 #[test]
 fn bedrock_discovery_reports_expired_session_from_nested_sts_error() {
     let error = bedrock_dispatch_error_from_profile("ExpiredToken", "secret=do-not-display");
+    assert!(super::requires_login(&error));
     assert_eq!(
         discovery_request_error("Unable to list Bedrock models", &error),
         "ExpiredToken: The security token included in the request is expired"
@@ -36,6 +37,7 @@ fn bedrock_discovery_keeps_nested_sts_code_without_echoing_its_message() {
         "AccessDenied",
         "ExpiredToken: The security token included in the request is expired; secret=do-not-display",
     );
+    assert!(!super::requires_login(&error));
     assert_eq!(
         discovery_request_error("Unable to list Bedrock models", &error),
         "Unable to list Bedrock models: AccessDenied"
@@ -51,10 +53,28 @@ fn bedrock_discovery_keeps_recognized_service_code_without_echoing_its_message()
             .build(),
     );
     let error = SdkError::service_error(error, ());
+    assert!(!super::requires_login(&error));
     assert_eq!(
         discovery_request_error("Unable to list Bedrock models", &error),
         "Unable to list Bedrock models: AccessDeniedException"
     );
+}
+
+#[test]
+fn discovery_only_requests_login_for_credential_failures() {
+    for (code, needs_login) in [
+        ("ExpiredTokenException", true),
+        ("UnrecognizedClientException", true),
+        ("UnauthorizedException", true),
+        ("ThrottlingException", false),
+        ("ValidationException", false),
+    ] {
+        let error = ListFoundationModelsError::generic(ErrorMetadata::builder().code(code).build());
+        assert_eq!(
+            super::requires_login(&SdkError::service_error(error, ())),
+            needs_login
+        );
+    }
 }
 
 #[test]

@@ -4441,8 +4441,6 @@ impl AIBlock {
 
         // If auto-login is enabled, run the login command automatically
         if auto_login_enabled {
-            // Try the SDK chain first. This handles credentials that were refreshed by
-            // another AWS process without unnecessarily launching an interactive SSO flow.
             ctx.emit(AIBlockEvent::RefreshAwsCredentials);
         }
 

@@ -18,7 +18,7 @@ use super::SettingsSection;
 use crate::appearance::Appearance;
 use crate::autoupdate::{self, AutoupdateStage, AutoupdateState};
 use crate::settings::app_icon::AppIconSettings;
-use crate::view_components::action_button::{ActionButton, SecondaryTheme};
+use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, SecondaryTheme};
 use crate::workspace::WorkspaceAction;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +29,8 @@ pub enum AboutPageAction {
 
 pub struct AboutPageView {
     page: PageType<Self>,
+    copy_version_button: ViewHandle<ActionButton>,
+    copy_commit_button: Option<ViewHandle<ActionButton>>,
     check_button: ViewHandle<ActionButton>,
     details_button: ViewHandle<ActionButton>,
     restart_button: ViewHandle<ActionButton>,
@@ -37,6 +39,25 @@ pub struct AboutPageView {
 
 impl AboutPageView {
     pub fn new(ctx: &mut ViewContext<AboutPageView>) -> Self {
+        let copy_version_button = ctx.add_typed_action_view(|_| {
+            ActionButton::new("Copy version", NakedTheme)
+                .with_size(ButtonSize::Small)
+                .on_click(|ctx| {
+                    ctx.dispatch_typed_action(WorkspaceAction::CopyVersion(env!(
+                        "CARGO_PKG_VERSION"
+                    )))
+                })
+        });
+        let commit = crate::build_info::SOURCE_COMMIT;
+        let copy_commit_button = (!commit.is_empty() && commit != "unknown").then(|| {
+            ctx.add_typed_action_view(|_| {
+                ActionButton::new("Copy commit", NakedTheme)
+                    .with_size(ButtonSize::Small)
+                    .on_click(move |ctx| {
+                        ctx.dispatch_typed_action(WorkspaceAction::CopyVersion(commit))
+                    })
+            })
+        });
         let check_button = ctx.add_typed_action_view(|_| {
             ActionButton::new("Check for updates", SecondaryTheme)
                 .on_click(|ctx| ctx.dispatch_typed_action(AboutPageAction::CheckForUpdates))
@@ -59,6 +80,8 @@ impl AboutPageView {
         });
         let view = AboutPageView {
             page: PageType::new_monolith(AboutPageWidget, None, false),
+            copy_version_button,
+            copy_commit_button,
             check_button,
             details_button,
             restart_button,
@@ -119,7 +142,7 @@ impl SettingsWidget for AboutPageWidget {
     type View = AboutPageView;
 
     fn search_terms(&self) -> &str {
-        "about galaxy ai version"
+        "about galaxy ai version copy commit"
     }
 
     fn render(
@@ -172,11 +195,18 @@ impl SettingsWidget for AboutPageWidget {
         )
         .with_color(appearance.theme().nonactive_ui_text_color().into())
         .finish();
+        let mut copy_actions = Flex::row()
+            .with_spacing(8.)
+            .with_child(ChildView::new(&view.copy_version_button).finish());
+        if let Some(button) = &view.copy_commit_button {
+            copy_actions.add_child(ChildView::new(button).finish());
+        }
         let build_details = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.)
             .with_child(version)
             .with_child(build)
+            .with_child(copy_actions.finish())
             .finish();
         let description = FormattedTextElement::from_str(
             "Galaxy is a local-first terminal and AI workspace built for developers. Your settings, terminal data, conversations, and Galaxy Drive content stay on this machine in your Galaxy directory. Galaxy sends request data only to the AI providers you configure.",

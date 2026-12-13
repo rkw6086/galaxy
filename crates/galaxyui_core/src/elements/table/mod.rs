@@ -285,6 +285,7 @@ pub struct TableState {
 
     // Header height (separate from row sum tree)
     header_height: Pixels,
+    fixed_header: bool,
 
     /// The actual rendered height of the table content (header + visible rows).
     /// Used in paint() to draw borders at the correct height when content < viewport.
@@ -310,6 +311,7 @@ impl TableState {
             column_widths: Vec::new(),
             intrinsic_column_widths: Vec::new(),
             header_height: Pixels::zero(),
+            fixed_header: false,
             rendered_height: Pixels::zero(),
             row_render_fn: Arc::new(row_render_fn),
             row_count,
@@ -318,12 +320,22 @@ impl TableState {
 }
 
 impl TableState {
-    /// Get the absolute pixel position of the current scroll top (including header).
+    // A pinned header occupies viewport space, but never moves with the rows.
+    // Counting it in the offset too would make the last row unreachable.
+    fn scrolling_header_height(&self) -> Pixels {
+        if self.fixed_header {
+            Pixels::zero()
+        } else {
+            self.header_height
+        }
+    }
+
+    /// Get the absolute pixel position of the current scroll top.
     fn scroll_top_pixels(&self) -> Pixels {
         let mut cursor = self.rows.cursor::<RowCount, Height>();
         cursor.seek(&self.scroll_top.row_index, sum_tree::SeekBias::Right);
         let row_start_height = cursor.start().0 .0;
-        self.header_height + row_start_height + self.scroll_top.offset_from_start
+        self.scrolling_header_height() + row_start_height + self.scroll_top.offset_from_start
     }
 
     /// Returns the approximate total height of the table (header + all rows).
@@ -358,7 +370,7 @@ impl TableState {
     /// Convert an absolute pixel position (from top of table, including header) to a scroll offset.
     fn absolute_pixels_to_scroll_offset(&self, absolute_pixels: Pixels) -> RowScrollOffset {
         // Subtract header height to get position in row content
-        let pixels_in_rows = (absolute_pixels - self.header_height).max(Pixels::zero());
+        let pixels_in_rows = (absolute_pixels - self.scrolling_header_height()).max(Pixels::zero());
 
         let summary = self.rows.summary();
         if summary.count == 0 {
@@ -904,6 +916,7 @@ impl Element for Table {
             state.last_measured_row_index = 0;
         }
         state.viewport_height = viewport_height;
+        state.fixed_header = self.config.fixed_header;
         drop(state);
 
         // Measure intrinsic columns (with caching). In full-content mode with body-aware intrinsic

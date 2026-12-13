@@ -198,29 +198,20 @@ impl ResponseStream {
         // catalog entry behind any cross-region selection ID.
         if model.provider == LLMProvider::Bedrock && *settings.bedrock_enabled.value() {
             let configured_model = settings.bedrock_models.value().iter().find(|configured| {
-                if !configured.enabled
-                    || !llm_prefs.bedrock_model_is_verified(&configured.model_id, ctx)
-                {
+                if !configured.enabled || !llm_prefs.bedrock_model_is_verified(configured, ctx) {
                     return false;
                 }
-                let selection_id = if *settings.bedrock_cross_region_inference.value()
-                    && !settings.bedrock_region.value().is_empty()
-                {
-                    crate::ai::provider::models::apply_cross_region_prefix(
-                        &configured.model_id,
-                        settings.bedrock_region.value(),
-                    )
-                } else {
-                    configured.model_id.clone()
-                };
-                selection_id == model_id
+                llm_prefs.bedrock_selection_id(&configured.model_id, settings) == model_id
             });
             let Some(configured_model) = configured_model else {
                 return ProviderConfig::None;
             };
             let api_key_manager = ::ai::api_keys::ApiKeyManager::as_ref(ctx);
             let config = BedrockClientConfig::from_settings(settings)
-                .with_model_route(model_id, std::slice::from_ref(configured_model))
+                .with_model_route(
+                    &configured_model.model_id,
+                    std::slice::from_ref(configured_model),
+                )
                 .with_managed_credentials(
                     &api_key_manager.aws_credentials_refresh_strategy(),
                     api_key_manager.aws_credentials_state(),

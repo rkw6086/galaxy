@@ -10969,6 +10969,9 @@ impl TerminalView {
             }
             Err(error) => {
                 log::warn!("[bedrock] AWS authentication recovery stopped: {error}");
+                if BedrockAuthConnection::current(ctx) == connection {
+                    me.show_error_toast(error, ctx);
+                }
             }
         });
     }

@@ -5,7 +5,7 @@ use ai::api_keys::{
     ApiKeyManager, AwsCredentials, AwsCredentialsRefreshStrategy, AwsCredentialsState,
 };
 use futures::channel::oneshot;
-use futures::future::{BoxFuture, Shared};
+use futures::future::{BoxFuture, Shared, WeakShared};
 use futures::FutureExt;
 use galaxyui::{AppContext, Entity, ModelContext, SingletonEntity};
 use settings::Setting;
@@ -174,12 +174,87 @@ impl RecoveryAttempts {
     }
 }
 
+type LoginTask = BoxFuture<'static, Result<(), String>>;
+pub(crate) type SsoLogin = Shared<LoginTask>;
+
+/// Prepare a lazy login for an explicit SSO connection. A successful catalog
+/// request never polls this future or launches the configured command.
+pub(crate) fn discovery_login(
+    config: &BedrockClientConfig,
+    automatic: bool,
+    command: &str,
+    ctx: &mut AppContext,
+) -> Option<SsoLogin> {
+    if config.auth_method != BedrockAuthMethod::Sso || !automatic {
+        return None;
+    }
+    Some(BedrockAuthentication::handle(ctx).update(ctx, |auth, ctx| {
+        auth.sso_login(
+            &config.profile,
+            login_command(command, &config.profile),
+            ctx,
+        )
+    }))
+}
+
+async fn run_login_command(
+    profile: String,
+    command: String,
+    shell_path: BoxFuture<'static, Option<String>>,
+) -> Result<(), String> {
+    use crate::util::path::{resolve_executable, resolve_executable_in_path};
+    use std::process::Stdio;
+
+    let parts = login_command_parts(&command)?;
+    let path = tokio::time::timeout(std::time::Duration::from_secs(10), shell_path)
+        .await
+        .ok()
+        .flatten();
+    let program = path
+        .as_deref()
+        .and_then(|path| resolve_executable_in_path(&parts[0], path.as_ref()))
+        .or_else(|| resolve_executable(&parts[0]));
+    // Finder launches can predate shell initialization and lack both CLI install directories.
+    #[cfg(target_os = "macos")]
+    let program = program.or_else(|| {
+        resolve_executable_in_path(&parts[0], "/opt/homebrew/bin:/usr/local/bin".as_ref())
+    });
+    let program = program.ok_or_else(|| {
+        "AWS login command not found. Install the AWS CLI or set the full executable path in Bedrock settings.".to_owned()
+    })?;
+    // Use argv, never a shell. The AWS CLI opens the browser for confirmation.
+    let mut child = tokio::process::Command::new(program.as_os_str());
+    child
+        .args(&parts[1..])
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(path) = path {
+        child.env("PATH", path);
+    }
+    if !profile.is_empty() {
+        child.env("AWS_PROFILE", profile);
+    }
+    let status = tokio::time::timeout(std::time::Duration::from_secs(300), child.status())
+        .await
+        .map_err(|_| {
+            "AWS sign-in timed out. Retry and complete sign-in in your browser.".to_owned()
+        })?
+        .map_err(|error| format!("Failed to start AWS login: {error}"))?;
+    if !status.success() {
+        return Err(format!("AWS login failed ({status}). Check the SSO profile and login command in Bedrock settings."));
+    }
+    Ok(())
+}
+
 type CredentialResult = Result<AwsCredentials, String>;
 type CredentialFuture = Shared<BoxFuture<'static, CredentialResult>>;
 
 #[derive(Default)]
 pub(crate) struct BedrockAuthentication {
     attempts: RecoveryAttempts,
+    logins: HashMap<(String, String), WeakShared<LoginTask>>,
     active: Vec<(u64, BedrockAuthConnection, CredentialFuture)>,
     generation: u64,
     revision: u64,
@@ -195,14 +270,55 @@ impl BedrockAuthentication {
                     | AISettingsChangedEvent::BedrockProfile { .. }
                     | AISettingsChangedEvent::BedrockRegion { .. }
                     | AISettingsChangedEvent::BedrockAuthRefreshCommand { .. }
+                    | AISettingsChangedEvent::BedrockAutoLogin { .. }
+                    | AISettingsChangedEvent::BedrockCrossRegionInference { .. }
                     | AISettingsChangedEvent::BedrockAccessKeyId { .. }
                     | AISettingsChangedEvent::BedrockSecretAccessKey { .. }
             ) {
                 me.revision += 1;
                 me.active.clear();
+                me.logins.clear();
             }
         });
         Self::default()
+    }
+
+    // Catalog checks and failed conversations for the same profile can race.
+    // Share one browser flow, without retaining its outcome for a later expiry.
+    fn sso_login(
+        &mut self,
+        profile: &str,
+        command: String,
+        ctx: &mut ModelContext<Self>,
+    ) -> SsoLogin {
+        let key = (profile.to_owned(), command);
+        self.logins
+            .retain(|_, task| task.upgrade().is_some_and(|login| login.peek().is_none()));
+        if let Some(login) = self.logins.get(&key).and_then(WeakShared::upgrade) {
+            return login;
+        }
+        #[cfg(feature = "local_tty")]
+        let path = {
+            use crate::terminal::local_shell::LocalShellState;
+            if ctx
+                .try_get_singleton_model_as_ref::<LocalShellState>()
+                .is_some()
+            {
+                LocalShellState::handle(ctx)
+                    .update(ctx, |state, ctx| state.get_interactive_path_env_var(ctx))
+            } else {
+                futures::future::ready(None).boxed()
+            }
+        };
+        #[cfg(not(feature = "local_tty"))]
+        let path = futures::future::ready(None).boxed();
+        let login = run_login_command(key.0.clone(), key.1.clone(), path)
+            .boxed()
+            .shared();
+        if let Some(weak) = login.downgrade() {
+            self.logins.insert(key, weak);
+        }
+        login
     }
 
     pub(crate) fn revision(&self) -> u64 {
@@ -248,10 +364,13 @@ impl BedrockAuthentication {
             None => {
                 self.generation += 1;
                 let config = connection.config.clone();
-                let command = connection.command.clone();
+                let login = (config.auth_method == BedrockAuthMethod::Sso)
+                    .then(|| self.sso_login(&config.profile, connection.command.clone(), ctx));
                 let future = recover_credentials(
                     connection.config.auth_method,
-                    manual,
+                    // The SDK may still return the credentials AWS just rejected.
+                    // A failed SSO request must renew the session before reloading.
+                    manual || login.is_some(),
                     move || {
                         let config = config.clone();
                         async move {
@@ -262,22 +381,10 @@ impl BedrockAuthentication {
                         .boxed()
                     },
                     move || {
-                        let command = command.clone();
-                        async move {
-                            let parts = login_command_parts(&command)?;
-                            let status = tokio::process::Command::new(&parts[0])
-                                .args(&parts[1..])
-                                .status()
-                                .await
-                                .map_err(|error| format!("Failed to start AWS login: {error}"))?;
-                            if !status.success() {
-                                return Err(format!(
-                                    "AWS login command exited with status: {status}"
-                                ));
-                            }
-                            Ok(())
-                        }
-                        .boxed()
+                        login
+                            .clone()
+                            .expect("only SSO uses a login command")
+                            .boxed()
                     },
                 )
                 .boxed()

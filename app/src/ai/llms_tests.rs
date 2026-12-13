@@ -217,10 +217,13 @@ fn live_bedrock_models_are_not_hidden_by_missing_catalog_metadata() {
         app.read(|ctx| {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids.insert(id.to_owned());
             preferences
-                .bedrock_verified_model_ids
-                .insert("future.other-model".to_owned());
+                .bedrock_verified_routes
+                .insert(id.to_owned(), id.to_owned());
+            preferences.bedrock_verified_routes.insert(
+                "future.other-model".to_owned(),
+                "future.other-model".to_owned(),
+            );
             preferences.inject_bedrock_models(ctx);
         });
         assert!(preferences
@@ -242,17 +245,27 @@ fn newer_bedrock_discovery_invalidates_older_results() {
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);
         let preferences = app.add_model(|_| empty_preferences());
-        let models = [bedrock_model("future.new-live-model")];
+        let mut unavailable = bedrock_model("future.unavailable");
+        unavailable.access_verified = false;
+        let mut missing_route = bedrock_model("future.no-route");
+        missing_route.invocation_model_id.clear();
+        let models = [
+            bedrock_model("future.new-live-model"),
+            unavailable,
+            missing_route,
+        ];
         preferences.update(&mut app, |preferences, ctx| {
             let first = preferences.begin_bedrock_verification();
             let latest = preferences.begin_bedrock_verification();
             let config = super::bedrock_discovery_config(AISettings::as_ref(ctx));
             assert!(!preferences.record_bedrock_verification(first, config.clone(), &models, ctx));
-            assert!(preferences.bedrock_verified_model_ids.is_empty());
+            assert!(preferences.bedrock_verified_routes.is_empty());
             assert!(preferences.record_bedrock_verification(latest, config, &models, ctx));
-            assert!(preferences
-                .bedrock_verified_model_ids
-                .contains("future.new-live-model"));
+            assert_eq!(preferences.bedrock_verified_routes.len(), 1);
+            assert!(preferences.bedrock_model_is_verified(&models[0], ctx));
+            let mut replaced = models[0].clone();
+            replaced.invocation_model_id = "another-profile".to_owned();
+            assert!(!preferences.bedrock_model_is_verified(&replaced, ctx));
         });
     });
 }
@@ -262,6 +275,7 @@ fn bedrock_model(model_id: &str) -> BedrockModelConfig {
         enabled: true,
         access_verified: true,
         model_id: model_id.to_string(),
+        invocation_model_id: model_id.to_string(),
         display_name: model_id.to_string(),
         vision_supported: false,
         ..Default::default()
@@ -334,9 +348,10 @@ fn empty_preferences() -> LLMPreferences {
         catalog_refresh_generations: HashMap::new(),
         chatgpt_subscription_models_refresh_in_flight: false,
         bedrock_models_refresh_in_flight: false,
+        bedrock_discovery_error: None,
         bedrock_verification_generation: 0,
         bedrock_verified_config: None,
-        bedrock_verified_model_ids: HashSet::new(),
+        bedrock_verified_routes: HashMap::new(),
         bedrock_default_model_id: None,
         acp_selections: HashMap::new(),
     }
@@ -393,7 +408,7 @@ fn bedrock_and_openai_provider_models_coexist_in_picker() {
                         api_key: Some("test-key".to_owned()),
                         project_id: None,
                         location: None,
-                        models: vec![openai_model("gpt-test")],
+                        models: vec![openai_model("gpt-test"), openai_model("future.shared")],
                     }],
                     ctx,
                 )
@@ -404,7 +419,13 @@ fn bedrock_and_openai_provider_models_coexist_in_picker() {
                 .expect("Bedrock setting should update");
             settings
                 .bedrock_models
-                .set_value(vec![bedrock_model("anthropic.claude-test")], ctx)
+                .set_value(
+                    vec![
+                        bedrock_model("anthropic.claude-test"),
+                        bedrock_model("future.shared"),
+                    ],
+                    ctx,
+                )
                 .expect("Bedrock models should update");
         });
 
@@ -413,16 +434,26 @@ fn bedrock_and_openai_provider_models_coexist_in_picker() {
             preferences.inject_openai_models(ctx);
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids = AISettings::as_ref(ctx)
+            preferences.bedrock_verified_routes = AISettings::as_ref(ctx)
                 .bedrock_models
                 .value()
                 .iter()
-                .map(|model| model.model_id.clone())
+                .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
                 .collect();
             preferences.inject_bedrock_models(ctx);
         });
 
         let agent_models = &preferences.models_by_feature.agent_mode.choices;
+        assert!(agent_models
+            .iter()
+            .any(|model| model.id.as_str() == "galaxy:bedrock/future.shared"
+                && model.provider == LLMProvider::Bedrock));
+        assert!(preferences
+            .openai_client_config_for_model("future.shared")
+            .is_some());
+        assert!(preferences
+            .openai_client_config_for_model("galaxy:bedrock/future.shared")
+            .is_none());
         assert!(
             agent_models
                 .iter()
@@ -440,17 +471,27 @@ fn bedrock_and_openai_provider_models_coexist_in_picker() {
         app.read(|ctx| {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids = AISettings::as_ref(ctx)
+            preferences.bedrock_verified_routes = AISettings::as_ref(ctx)
                 .bedrock_models
                 .value()
                 .iter()
-                .map(|model| model.model_id.clone())
+                .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
                 .collect();
             preferences.inject_bedrock_models(ctx);
             preferences.inject_openai_models(ctx);
         });
 
         let agent_models = &preferences.models_by_feature.agent_mode.choices;
+        assert!(agent_models
+            .iter()
+            .any(|model| model.id.as_str() == "galaxy:bedrock/future.shared"
+                && model.provider == LLMProvider::Bedrock));
+        assert!(preferences
+            .openai_client_config_for_model("future.shared")
+            .is_some());
+        assert!(preferences
+            .openai_client_config_for_model("galaxy:bedrock/future.shared")
+            .is_none());
         assert!(
             agent_models
                 .iter()
@@ -553,9 +594,10 @@ fn acp_models_are_injected_only_while_acp_is_enabled() {
             catalog_refresh_generations: HashMap::new(),
             chatgpt_subscription_models_refresh_in_flight: false,
             bedrock_models_refresh_in_flight: false,
+            bedrock_discovery_error: None,
             bedrock_verification_generation: 0,
             bedrock_verified_config: None,
-            bedrock_verified_model_ids: HashSet::new(),
+            bedrock_verified_routes: HashMap::new(),
             bedrock_default_model_id: None,
             acp_selections: HashMap::new(),
         };
@@ -619,11 +661,11 @@ fn acp_is_selectable_before_protocol_model_discovery_completes() {
         app.read(|ctx| {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids = AISettings::as_ref(ctx)
+            preferences.bedrock_verified_routes = AISettings::as_ref(ctx)
                 .bedrock_models
                 .value()
                 .iter()
-                .map(|model| model.model_id.clone())
+                .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
                 .collect();
             preferences.inject_bedrock_models(ctx);
             preferences.inject_acp_models(ctx);
@@ -709,11 +751,11 @@ fn acp_models_expand_reasoning_levels_for_only_the_configured_agent() {
         app.read(|ctx| {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids = AISettings::as_ref(ctx)
+            preferences.bedrock_verified_routes = AISettings::as_ref(ctx)
                 .bedrock_models
                 .value()
                 .iter()
-                .map(|model| model.model_id.clone())
+                .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
                 .collect();
             preferences.inject_bedrock_models(ctx);
             preferences.inject_acp_models(ctx);
@@ -856,11 +898,11 @@ fn acp_bedrock_models_are_hidden_while_bedrock_is_disabled() {
         app.read(|ctx| {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids = AISettings::as_ref(ctx)
+            preferences.bedrock_verified_routes = AISettings::as_ref(ctx)
                 .bedrock_models
                 .value()
                 .iter()
-                .map(|model| model.model_id.clone())
+                .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
                 .collect();
             preferences.inject_bedrock_models(ctx);
             preferences.inject_acp_models(ctx);
@@ -905,11 +947,11 @@ fn disabled_providers_do_not_leave_models_in_the_runtime_inventory() {
         app.read(|ctx| {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
-            preferences.bedrock_verified_model_ids = AISettings::as_ref(ctx)
+            preferences.bedrock_verified_routes = AISettings::as_ref(ctx)
                 .bedrock_models
                 .value()
                 .iter()
-                .map(|model| model.model_id.clone())
+                .map(|model| (model.model_id.clone(), model.invocation_model_id.clone()))
                 .collect();
             preferences.inject_bedrock_models(ctx);
             preferences.inject_openai_models(ctx);
@@ -1501,22 +1543,20 @@ fn bedrock_verification_survives_settings_reload_but_not_connection_changes() {
             preferences.bedrock_verified_config =
                 Some(super::bedrock_discovery_config(AISettings::as_ref(ctx)));
             preferences
-                .bedrock_verified_model_ids
-                .insert(model.model_id.clone());
+                .bedrock_verified_routes
+                .insert(model.model_id.clone(), model.invocation_model_id.clone());
         });
         app.update(|ctx| {
             AISettings::handle(ctx).update(ctx, |settings, ctx| {
                 settings
                     .bedrock_models
-                    .set_value(vec![reloaded], ctx)
+                    .set_value(vec![reloaded.clone()], ctx)
                     .unwrap();
             })
         });
-        app.read(|ctx| assert!(preferences.bedrock_model_is_verified(&model.model_id, ctx)));
+        app.read(|ctx| assert!(preferences.bedrock_model_is_verified(&reloaded, ctx)));
         // Another process/startup cannot inherit an in-memory approval.
-        app.read(|ctx| {
-            assert!(!empty_preferences().bedrock_model_is_verified(&model.model_id, ctx))
-        });
+        app.read(|ctx| assert!(!empty_preferences().bedrock_model_is_verified(&model, ctx)));
         app.update(|ctx| {
             AISettings::handle(ctx).update(ctx, |settings, ctx| {
                 settings
@@ -1525,7 +1565,7 @@ fn bedrock_verification_survives_settings_reload_but_not_connection_changes() {
                     .unwrap();
             })
         });
-        app.read(|ctx| assert!(!preferences.bedrock_model_is_verified(&model.model_id, ctx)));
+        app.read(|ctx| assert!(!preferences.bedrock_model_is_verified(&model, ctx)));
     });
 }
 

@@ -776,6 +776,27 @@ fn plan_tasks_require_multiple_explicit_checklist_items_in_a_task_section() {
 }
 
 #[test]
+fn bedrock_iam_denial_does_not_trigger_credential_recovery() {
+    let mut translator = provider_translator();
+    translator.authentication_target = Some((
+        warp_multi_agent_api::LlmProvider::AwsBedrock,
+        "model".to_owned(),
+    ));
+    let error = galaxy_agent_core::AgentError::new(
+        galaxy_agent_core::AgentErrorKind::Authentication,
+        "AccessDeniedException: not authorized to perform bedrock:ConverseStream",
+    );
+    let events =
+        translator.provider_failure("Authentication failed", Some(&error), &Usage::default());
+    let Some(response_event::Type::Finished(finished)) = &events.last().unwrap().r#type else {
+        panic!("expected a finished event");
+    };
+    assert!(matches!(&finished.reason,
+        Some(response_event::stream_finished::Reason::InternalError(details)) if details.message.contains("IAM")
+    ));
+}
+
+#[test]
 fn authentication_failures_identify_the_requested_transport_before_stream_start() {
     for (runtime, expected) in [
         (

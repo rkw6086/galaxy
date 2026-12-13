@@ -30,20 +30,81 @@ pub(crate) struct BedrockDiscovery {
     pub records: Vec<RemoteLogRecord>,
 }
 
+pub(crate) const NO_AVAILABLE_MODELS: &str =
+    "No supported models passed AWS access checks. Check the profile, region and model permissions.";
+
 const AVAILABILITY_CHECK_CONCURRENCY: usize = 8;
+
+// An expired Identity Center session can surface as a dispatch failure
+// before AWS receives the request. Never launch login for a missing IAM grant.
+fn requires_login<E, R>(error: &SdkError<E, R>) -> bool
+where
+    E: Error + ProvideErrorMetadata + 'static,
+    R: std::fmt::Debug,
+{
+    let expired = |code: &str| {
+        matches!(
+            code,
+            "ExpiredToken"
+                | "ExpiredTokenException"
+                | "InvalidClientTokenId"
+                | "UnrecognizedClientException"
+                | "UnauthorizedException"
+        )
+    };
+    if let Some(code) = error.code() {
+        return expired(code);
+    }
+    let mut credential_failure = false;
+    for cause in std::iter::successors(error.source(), |&cause| cause.source()) {
+        if let Some(role) = cause.downcast_ref::<AssumeRoleError>() {
+            return role.code().is_some_and(expired);
+        }
+        use aws_credential_types::provider::error::CredentialsError;
+        if let Some(error) = cause.downcast_ref::<CredentialsError>() {
+            match error {
+                CredentialsError::ProviderTimedOut(_)
+                | CredentialsError::InvalidConfiguration(_) => return false,
+                CredentialsError::ProviderError(_) | CredentialsError::CredentialsNotLoaded(_) => {
+                    credential_failure = true
+                }
+                _ => {}
+            }
+        }
+    }
+    credential_failure
+}
 
 pub(crate) async fn discover_available_models(
     config: BedrockClientConfig,
+    mut login: Option<super::authentication::SsoLogin>,
 ) -> Result<BedrockDiscovery, String> {
-    let aws_config = load_aws_config(&config)
-        .await
-        .map_err(|error| error.to_string())?;
-    let client = Client::new(&aws_config);
-    let inventory = client
-        .list_foundation_models()
-        .send()
-        .await
-        .map_err(|error| discovery_request_error("Unable to list Bedrock models", &error))?;
+    // Retry only the initial request with a fresh SDK credential cache. The
+    // paginated inventory and per-model availability sweep still run once.
+    let (aws_config, client, inventory) = loop {
+        let aws_config = load_aws_config(&config)
+            .await
+            .map_err(|error| error.to_string())?;
+        let client = Client::new(&aws_config);
+        match client.list_foundation_models().send().await {
+            Ok(inventory) => break (aws_config, client, inventory),
+            Err(error)
+                if config.auth_method == crate::settings::BedrockAuthMethod::Sso
+                    && requires_login(&error) =>
+            {
+                let Some(login) = login.take() else {
+                    return Err("AWS SSO credentials are unavailable. Sign in with the selected AWS profile and retry.".to_owned());
+                };
+                login.await?;
+            }
+            Err(error) => {
+                return Err(discovery_request_error(
+                    "Unable to list Bedrock models",
+                    &error,
+                ))
+            }
+        }
+    };
     let mut foundation_models = inventory.model_summaries.unwrap_or_default();
     let profiles = if config.cross_region_inference {
         collect_profile_pages(|token| {
