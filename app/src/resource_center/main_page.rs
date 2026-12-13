@@ -24,7 +24,6 @@ use super::{
     FeatureSectionData, FeatureSectionView, Section, TipsCompleted,
 };
 use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::changelog_model::ChangelogModel;
 use crate::channel::ChannelState;
 use crate::features::FeatureFlag;
@@ -35,12 +34,12 @@ use crate::settings::Settings;
 use crate::themes::theme::{Blend, Fill as FillTheme};
 use crate::workspace::WorkspaceAction;
 
-const SEND_SVG_PATH: &str = "bundled/svg/send.svg";
+const HELP_SVG_PATH: &str = "bundled/svg/help-circle.svg";
 
 #[derive(Default)]
 struct MouseStateHandles {
     copy_version: MouseStateHandle,
-    invite_people: MouseStateHandle,
+    troubleshooting: MouseStateHandle,
     skip_tips: MouseStateHandle,
 }
 
@@ -340,7 +339,7 @@ impl ResourceCenterMainView {
         .finish()
     }
 
-    fn render_invite_button(&self, appearance: &Appearance) -> Box<dyn Element> {
+    fn render_troubleshooting_button(&self, appearance: &Appearance) -> Box<dyn Element> {
         let default_styles = UiComponentStyles {
             font_size: Some(DETAIL_FONT_SIZE),
             font_family_id: Some(appearance.ui_font_family()),
@@ -381,7 +380,7 @@ impl ResourceCenterMainView {
                 .ui_builder()
                 .button_with_custom_styles(
                     ButtonVariant::Outlined,
-                    self.button_mouse_states.invite_people.clone(),
+                    self.button_mouse_states.troubleshooting.clone(),
                     default_styles,
                     Some(hovered_styles),
                     Some(clicked_styles),
@@ -390,8 +389,8 @@ impl ResourceCenterMainView {
                 .with_text_and_icon_label(
                     TextAndIcon::new(
                         TextAndIconAlignment::IconFirst,
-                        "Invite a friend to Galaxy",
-                        Icon::new(SEND_SVG_PATH, appearance.theme().accent()),
+                        "Troubleshooting",
+                        Icon::new(HELP_SVG_PATH, appearance.theme().accent()),
                         MainAxisSize::Max,
                         MainAxisAlignment::Center,
                         vec2f(FOOTER_ICON_SIZE, FOOTER_ICON_SIZE),
@@ -400,7 +399,7 @@ impl ResourceCenterMainView {
                 )
                 .build()
                 .on_click(|ctx, _, _| {
-                    ctx.dispatch_typed_action(WorkspaceAction::ShowReferralSettingsPage)
+                    ctx.dispatch_typed_action(WorkspaceAction::ViewTroubleshooting)
                 })
                 .finish(),
         )
@@ -503,17 +502,13 @@ impl View for ResourceCenterMainView {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let body = self.render_body(appearance);
-        let invite_button = self.render_invite_button(appearance);
+        let troubleshooting_button = self.render_troubleshooting_button(appearance);
         let skip_tips = self.render_skip_tips_button(appearance);
 
         let mut main_page = Flex::column();
 
-        if !AuthStateProvider::as_ref(app)
-            .get()
-            .is_anonymous_or_logged_out()
-            && !FeatureFlag::AvatarInTabBar.is_enabled()
-        {
-            main_page = main_page.with_child(invite_button);
+        if !FeatureFlag::AvatarInTabBar.is_enabled() {
+            main_page = main_page.with_child(troubleshooting_button);
         }
 
         if !self.tips_completed.as_ref(app).skipped_or_completed

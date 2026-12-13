@@ -31,9 +31,7 @@ use crate::view_components::dropdown::{DROPDOWN_PADDING, TOP_MENU_BAR_HEIGHT};
 use crate::view_components::{Dropdown as DropdownView, DropdownItem, FilterableDropdown};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
-const OZ_AGENTS_URL: &str = "https://oz.warp.dev/agents?new=true";
-const API_KEY_DOCS_URL: &str =
-    "https://docs.warp.dev/reference/cli/api-keys/#personal-vs-agent-keys";
+const API_KEY_DOCS_URL: &str = crate::util::links::CREDENTIALS;
 
 const LABEL_FONT_SIZE: f32 = 14.;
 const INPUT_WIDTH: f32 = 428.; // 460px - (2 * 16px) padding
@@ -70,7 +68,7 @@ pub struct CreateApiKeyModal {
     expiration: ExpirationOption,
     cancel_button_mouse_state: MouseStateHandle,
     create_button_mouse_state: MouseStateHandle,
-    create_agent_button_mouse_state: MouseStateHandle,
+    hosted_help_button_mouse_state: MouseStateHandle,
     request_state: RequestState,
     raw_key_copied: bool,
     raw_key: Option<String>,
@@ -125,7 +123,7 @@ pub enum CreateApiKeyModalAction {
     CopyRawKey,
     SetExpiration(ExpirationOption),
     SelectAgent(String),
-    CreateNewAgent,
+    OpenHostedHelp,
 }
 
 pub enum CreateApiKeyModalEvent {
@@ -268,7 +266,7 @@ impl CreateApiKeyModal {
             expiration: default_expiration,
             cancel_button_mouse_state: Default::default(),
             create_button_mouse_state: Default::default(),
-            create_agent_button_mouse_state: Default::default(),
+            hosted_help_button_mouse_state: Default::default(),
             request_state: RequestState::Idle,
             raw_key_copied: false,
             raw_key: None,
@@ -742,24 +740,24 @@ impl View for CreateApiKeyModal {
 
                     if !self.is_loading_agents && available_agents.is_empty() {
                         let empty_text = Text::new(
-                            "No agents available. Create one first.",
+                            "No hosted agents are available.",
                             appearance.ui_font_family(),
                             LABEL_FONT_SIZE,
                         )
                         .with_color(theme.nonactive_ui_text_color().into())
                         .finish();
 
-                        let create_agent_button = appearance
+                        let hosted_help_button = appearance
                             .ui_builder()
                             .button(
                                 ButtonVariant::Secondary,
-                                self.create_agent_button_mouse_state.clone(),
+                                self.hosted_help_button_mouse_state.clone(),
                             )
-                            .with_text_label("Create agent".to_string())
+                            .with_text_label("Hosted feature limits".to_string())
                             .with_style(button_style)
                             .build()
                             .on_click(|ctx, _, _| {
-                                ctx.dispatch_typed_action(CreateApiKeyModalAction::CreateNewAgent);
+                                ctx.dispatch_typed_action(CreateApiKeyModalAction::OpenHostedHelp);
                             })
                             .finish();
 
@@ -770,7 +768,7 @@ impl View for CreateApiKeyModal {
                                     .with_child(
                                         Container::new(empty_text).with_margin_bottom(8.).finish(),
                                     )
-                                    .with_child(create_agent_button)
+                                    .with_child(hosted_help_button)
                                     .finish(),
                             )
                             .with_border(Border::all(1.).with_border_fill(theme.outline()))
@@ -897,8 +895,8 @@ impl TypedActionView for CreateApiKeyModal {
                 self.selected_agent_uid = Some(uid.clone());
                 ctx.notify();
             }
-            CreateApiKeyModalAction::CreateNewAgent => {
-                ctx.open_url(OZ_AGENTS_URL);
+            CreateApiKeyModalAction::OpenHostedHelp => {
+                ctx.open_url(crate::util::links::HOSTED_FEATURES);
             }
         }
     }

@@ -1,14 +1,7 @@
-# Security Policy
+# Reporting a security concern in Galaxy
 
-We take security seriously at Warp and appreciate the efforts of security researchers who help keep our users safe.
+Please keep vulnerability details, credentials, and private logs out of public issues, discussions, and pull requests.
 
-## Reporting a Vulnerability
+Galaxy currently has no published private reporting address. Ask a Galaxy maintainer for a private channel before sharing sensitive information. A request for contact can be as simple as “I need a private way to report a security concern in Galaxy.”
 
-If you believe you've found a security vulnerability, please follow responsible disclosure practices and **do not** open a public GitHub issue or pull request, as this could expose the vulnerability before a fix is available.
-
-Instead, please report it through one of the following channels:
-
-- **Email:** [security@warp.dev](mailto:security@warp.dev)
-- **GitHub Security Advisory:** [Open a private advisory](https://github.com/warpdotdev/Warp/security/advisories/new)
-
-We will acknowledge your report promptly and work with you to understand and resolve the issue as quickly as possible.
+See the [Galaxy reporting guide](https://github.com/rkw6086/galaxy/wiki/Troubleshooting#reporting-a-problem) for the current reporting options.

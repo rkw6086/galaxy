@@ -53,7 +53,7 @@ pub enum ThemePickerSlideAction {
     PrivacySettingsClicked,
 }
 
-const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
+const DATA_PRIVACY_URL: &str = "https://github.com/rkw6086/galaxy/wiki/Data-and-Privacy";
 
 #[derive(Debug, Clone)]
 struct ThemeOption {
@@ -67,7 +67,7 @@ pub struct ThemePickerSlide {
     selected_theme_index: usize,
     sync_with_os: bool,
     sync_with_os_mouse: MouseStateHandle,
-    tos_mouse_state: MouseStateHandle,
+    data_privacy_mouse_state: MouseStateHandle,
     privacy_settings_mouse_state: MouseStateHandle,
     back_button: button::Button,
     next_button: button::Button,
@@ -116,7 +116,7 @@ impl ThemePickerSlide {
             selected_theme_index,
             sync_with_os: false,
             sync_with_os_mouse: MouseStateHandle::default(),
-            tos_mouse_state: MouseStateHandle::default(),
+            data_privacy_mouse_state: MouseStateHandle::default(),
             privacy_settings_mouse_state: MouseStateHandle::default(),
             back_button: button::Button::default(),
             next_button: button::Button::default(),
@@ -169,7 +169,7 @@ impl ThemePickerSlide {
             content.push(self.render_sync_with_os_section(appearance));
         }
 
-        // Add the Privacy Settings / Terms of Service disclaimer block below the
+        // Add the Privacy Settings / data and privacy disclaimer block below the
         // theme options when the user has selected the terminal intention and
         // won't hit the login slide afterwards. The terminal-intent flow skips
         // the login slide (which surfaces the same links) unless Warp Drive is
@@ -274,7 +274,7 @@ impl ThemePickerSlide {
 
         let theme_picker_last = FeatureFlag::OpenWarpNewSettingsModes.is_enabled();
         let next_label = if theme_picker_last {
-            "Get Warping"
+            "Get started"
         } else {
             "Next"
         };
@@ -600,10 +600,10 @@ impl ThemePickerSlide {
             )
             .finish();
 
-        let tos_line = Flex::row()
+        let data_privacy_line = Flex::row()
             .with_child(
                 ui_builder
-                    .span("By continuing, you agree to Warp's ")
+                    .span("Learn about Galaxy’s ")
                     .with_style(disclaimer_styles)
                     .build()
                     .finish(),
@@ -611,10 +611,10 @@ impl ThemePickerSlide {
             .with_child(
                 ui_builder
                     .link(
-                        "Terms of Service".into(),
-                        Some(TOS_URL.into()),
+                        "data and privacy".into(),
+                        Some(DATA_PRIVACY_URL.into()),
                         None,
-                        self.tos_mouse_state.clone(),
+                        self.data_privacy_mouse_state.clone(),
                     )
                     .soft_wrap(false)
                     .with_style(link_styles)
@@ -628,7 +628,11 @@ impl ThemePickerSlide {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_child(privacy_line)
-                .with_child(Container::new(tos_line).with_margin_top(8.).finish())
+                .with_child(
+                    Container::new(data_privacy_line)
+                        .with_margin_top(8.)
+                        .finish(),
+                )
                 .finish(),
         )
         .with_margin_top(24.)

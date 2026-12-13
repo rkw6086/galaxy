@@ -667,8 +667,8 @@ pub fn render_citation(
             )
         }
         AIAgentCitation::WarpDocumentation { .. } => {
-            let icon = Icon::Warp.to_galaxyui_icon(theme.foreground()).finish();
-            let name = String::from("Warp Docs");
+            let icon = Icon::BookOpen.to_galaxyui_icon(theme.foreground()).finish();
+            let name = String::from("Galaxy Docs");
             (Some(icon), name)
         }
         AIAgentCitation::WebPage { url } => {

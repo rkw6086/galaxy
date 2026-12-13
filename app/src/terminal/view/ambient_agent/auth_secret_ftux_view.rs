@@ -17,8 +17,7 @@ use warpui::{
 };
 
 use crate::ai::auth_secret_types::{
-    auth_secret_types_for_harness, build_managed_secret_value, learn_more_url_for_harness,
-    AuthSecretTypeInfo,
+    auth_secret_types_for_harness, build_managed_secret_value, AuthSecretTypeInfo,
 };
 use crate::ai::harness_availability::{HarnessAvailabilityEvent, HarnessAvailabilityModel};
 use crate::ai::harness_display;
@@ -761,13 +760,6 @@ impl AuthSecretFtuxView {
         .soft_wrap(true)
         .finish();
 
-        let harness_name = harness_display::display_name(self.harness);
-        let learn_more_url = self
-            .current_type_info()
-            .map(|info| info.learn_more_url)
-            .unwrap_or_else(|| learn_more_url_for_harness(self.harness));
-        let learn_more_label =
-            format!("Learn more about authentication for {harness_name} in Warp.");
         let learn_more = Hoverable::new(self.learn_more_mouse_state.clone(), move |state| {
             let color = if state.is_hovered() {
                 accent_color
@@ -775,7 +767,7 @@ impl AuthSecretFtuxView {
                 sub_color
             };
             Text::new_inline(
-                learn_more_label.clone(),
+                "How Galaxy handles credentials",
                 font_family,
                 TYPE_DESCRIPTION_FONT_SIZE,
             )
@@ -786,7 +778,9 @@ impl AuthSecretFtuxView {
         })
         .with_cursor(warpui::platform::Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
-            ctx.dispatch_typed_action(AuthSecretFtuxAction::LearnMore(learn_more_url));
+            ctx.dispatch_typed_action(AuthSecretFtuxAction::LearnMore(
+                crate::util::links::CREDENTIALS,
+            ));
         })
         .finish();
 

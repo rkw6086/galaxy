@@ -183,7 +183,6 @@ pub enum TeamsPageAction {
         team_uid: ServerId,
     },
     ContactSupport,
-    ContactSales,
     /// This action is for toggling the discoverability checkbox before a team is created.
     ToggleTeamDiscoverabilityBeforeCreation,
     /// This action is for toggling the discoverability toggle after a team has been created.
@@ -228,7 +227,6 @@ impl TeamsPageAction {
                 | GenerateStripeBillingPortalLink { .. }
                 | OpenAdminPanel { .. }
                 | ContactSupport
-                | ContactSales
                 | ToggleTeamDiscoverabilityBeforeCreation
                 | ToggleTeamDiscoverability { .. }
                 | JoinTeamWithTeamDiscovery { .. }
@@ -251,8 +249,7 @@ impl From<&TeamsPageAction> for LoginGatedFeature {
             GenerateUpgradeLink { .. } => "Generate Upgrade Link",
             GenerateStripeBillingPortalLink { .. } => "Generate Stripe Billing Portal Link",
             OpenAdminPanel { .. } => "Open Admin Panel",
-            ContactSupport => "Contact Support",
-            ContactSales => "Contact Sales",
+            ContactSupport => "Troubleshooting",
             ToggleTeamDiscoverability { .. } | ToggleTeamDiscoverabilityBeforeCreation => {
                 "Toggle Team Discoverability"
             }
@@ -586,9 +583,6 @@ impl TypedActionView for TeamsPageView {
             }
             TeamsPageAction::ContactSupport => {
                 AdminActions::contact_support(ctx);
-            }
-            TeamsPageAction::ContactSales => {
-                AdminActions::contact_sales(ctx);
             }
             TeamsPageAction::ToggleTeamDiscoverability {
                 team_uid,
@@ -929,7 +923,7 @@ impl TeamsPageView {
                 ctx.open_url(upgrade_link);
             }
             UserWorkspacesEvent::GenerateUpgradeLinkRejected(err) => self.show_error(
-                "Failed to generate upgrade link. Please contact us at feedback@warp.dev",
+                "Failed to generate upgrade link. Check with your workspace administrator.",
                 Some(err),
                 ctx,
             ),
@@ -937,7 +931,7 @@ impl TeamsPageView {
                 ctx.open_url(billing_session_link);
             }
             UserWorkspacesEvent::GenerateStripeBillingPortalLinkRejected(err) => self.show_error(
-                "Failed to generate billing link. Please contact us at feedback@warp.dev",
+                "Failed to generate billing link. Check with your workspace administrator.",
                 Some(err),
                 ctx,
             ),
@@ -1942,12 +1936,14 @@ impl TeamsWidget {
                 GrowTeamWarningCta::UpdateBilling => {
                     "Update your payment information to restore access."
                 }
-                GrowTeamWarningCta::ContactSupport => "Contact support to restore access.",
+                GrowTeamWarningCta::ContactSupport => {
+                    "Check with your workspace administrator to restore access."
+                }
                 GrowTeamWarningCta::None => {
                     if is_delinquency {
-                        "Contact support to restore access."
+                        "Check with your workspace administrator to restore access."
                     } else {
-                        "Contact sales to grow your team."
+                        "Check with your workspace administrator to grow your team."
                     }
                 }
             }
@@ -1985,7 +1981,7 @@ impl TeamsWidget {
                 TeamsPageAction::GenerateStripeBillingPortalLink { team_uid: team.uid },
             )),
             GrowTeamWarningCta::ContactSupport => {
-                Some(("Contact support", TeamsPageAction::ContactSupport))
+                Some(("Troubleshooting", TeamsPageAction::ContactSupport))
             }
             GrowTeamWarningCta::None => None,
         } {
@@ -2337,8 +2333,8 @@ impl TeamsWidget {
             .with_text_and_icon_label(
                 TextAndIcon::new(
                     TextAndIconAlignment::IconFirst,
-                    "Contact support",
-                    Icon::Phone.to_galaxyui_icon(appearance.theme().accent()),
+                    "Troubleshooting",
+                    Icon::HelpCircle.to_galaxyui_icon(appearance.theme().accent()),
                     MainAxisSize::Min,
                     MainAxisAlignment::Center,
                     vec2f(14., 14.),

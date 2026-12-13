@@ -61,22 +61,22 @@ pub fn sections(ctx: &mut ViewContext<ResourceCenterMainView>) -> Vec<Section> {
         section_name: FeatureSection::AdvancedSetup,
         items: vec![
             ContentItem {
-                title: "Use your custom prompt",
-                description: "Set up Galaxy to honor your PS1 setting",
-                url: "https://docs.warp.dev/terminal/appearance/prompt",
+                title: "Customize your terminal",
+                description: "Adjust themes, shell startup, and prompt behavior",
+                url: crate::util::links::APPEARANCE,
                 button_label: "View documentation",
             },
             ContentItem {
-                title: "Integrate Galaxy with your IDE",
-                description: "Configure Galaxy to launch from your most used development tools",
-                url: "https://docs.warp.dev/terminal/integrations-and-plugins",
+                title: "Connect a model provider",
+                description: "Add a connection and choose which models to use",
+                url: crate::util::links::PROVIDERS,
                 button_label: "View documentation",
             },
             ContentItem {
-                title: "How Galaxy uses Galaxy",
-                description: "Learn how Galaxy's engineering team uses their favorite features",
-                url: "https://www.warp.dev/blog/how-warp-uses-warp",
-                button_label: "Read article",
+                title: "Set up an agent profile",
+                description: "Choose permissions, tools, and model restrictions",
+                url: crate::util::links::PROFILES,
+                button_label: "View documentation",
             },
         ],
     };

@@ -369,7 +369,7 @@ mod package_manager {
                 FormattedTextFragment::plain_text(" to install the update and re-launch Galaxy.  "),
                 FormattedTextFragment::hyperlink(
                     "Please report any issues",
-                    "https://github.com/warpdotdev/Warp/issues/new/choose",
+                    crate::util::links::FEEDBACK_URL,
                 ),
             ]));
 

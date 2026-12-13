@@ -1,5 +1,4 @@
 // Hard coded constants to divide keybindings into their respective categories/sections.
-// This should always align with documentation: https://docs.warp.dev/getting-started/keyboard-shortcuts
 
 use galaxyui::keymap::Keystroke;
 

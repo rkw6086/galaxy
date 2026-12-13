@@ -531,10 +531,7 @@ impl LaunchConfigSaveModal {
                     .ui_builder()
                     .link(
                         "Link to Documentation".to_string(),
-                        Some(
-                            "https://docs.warp.dev/terminal/sessions/launch-configurations"
-                                .to_string(),
-                        ),
+                        Some(crate::util::links::LAUNCH_CONFIGS.to_string()),
                         None,
                         self.mouse_states.documentation_link_state.clone(),
                     )

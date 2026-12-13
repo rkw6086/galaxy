@@ -3486,7 +3486,8 @@ impl AgentDriver {
                     "slow bootstrap"
                 );
                 eprintln!(
-                    "Warning: Terminal session is slow to bootstrap. See https://docs.warp.dev/support-and-community/troubleshooting-and-support/known-issues#shells to troubleshoot."
+                    "Warning: Terminal session is slow to bootstrap. See {} to troubleshoot.",
+                    crate::util::links::TROUBLESHOOTING
                 );
             }
             TerminalDriverEvent::EstablishedSharedSession {

@@ -4754,7 +4754,7 @@ impl AgentsWidget {
             ),
             FormattedTextFragment::hyperlink(
                 "Learn more",
-                "https://docs.warp.dev/agent-platform/capabilities/codebase-context",
+                crate::util::links::TERMINAL_CONTEXT,
             ),
         ];
         let description = Container::new(
@@ -4832,7 +4832,7 @@ impl AgentsWidget {
                 FormattedTextFragment::plain_text(" or "),
                 FormattedTextFragment::hyperlink(
                     "learn more about MCPs.",
-                    "https://docs.warp.dev/agent-platform/capabilities/mcp",
+                    crate::util::links::MCP,
                 ),
             ];
 
@@ -5310,7 +5310,7 @@ impl SettingsWidget for MCPServersWidget {
             ),
             FormattedTextFragment::hyperlink(
                 "Learn more",
-                "https://docs.warp.dev/agent-platform/capabilities/mcp",
+                crate::util::links::MCP,
             ),
         ];
 
@@ -5356,7 +5356,7 @@ impl SettingsWidget for MCPServersWidget {
                                 ),
                                 FormattedTextFragment::hyperlink(
                                     "See supported providers.",
-                                    "https://docs.warp.dev/agent-platform/capabilities/mcp#file-based-mcp-servers",
+                                    crate::util::links::MCP,
                                 ),
                             ]
                         });
@@ -5441,7 +5441,7 @@ impl AIFactWidget {
             ),
             FormattedTextFragment::hyperlink(
                 "Learn more",
-                "https://docs.warp.dev/agent-platform/capabilities/rules",
+                crate::util::links::RULES_AND_PLANS,
             ),
         ];
         let description = Container::new(

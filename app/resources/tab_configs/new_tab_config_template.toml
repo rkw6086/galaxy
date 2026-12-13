@@ -1,10 +1,6 @@
-# Warp Tab Config
-# Stored in ~/.warp/tab_configs/ — rename this file and edit anytime!
-#
-# Tip: Ask Oz to update this tab config for you using /skills -> /update-tab-config!
-#   e.g. "/update-tab-config turn this into a 2x2 tab config with one pane running my dev server"
-#
-# Docs at https://docs.warp.dev/terminal/windows/tab-configs
+# Galaxy Tab Config
+# Save changes here to customize the tabs and panes.
+# https://github.com/rkw6086/galaxy/wiki/Terminal-and-Workspace#launch-configurations-and-workflows
 
 name = "My Tab Config"
 

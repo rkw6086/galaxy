@@ -600,7 +600,7 @@ fn send_feedback(_: &(), ctx: &mut AppContext) {
             workspace.handle_action(&WorkspaceAction::SendFeedback, ctx);
         });
     } else {
-        ctx.open_url(&crate::util::links::feedback_form_url());
+        ctx.open_url(crate::util::links::FEEDBACK_URL);
     }
 }
 

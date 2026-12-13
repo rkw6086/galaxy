@@ -227,92 +227,6 @@ impl FreeTierLimitHitModal {
                             .with_margin_bottom(8.)
                             .finish(),
                         )
-                        .with_child(
-                            Container::new({
-                                let formatted_text = FormattedText::new([FormattedTextLine::Line(vec![
-                                    FormattedTextFragment::plain_text("Access to "),
-                                    FormattedTextFragment::hyperlink(
-                                        "Reload Credits".to_string(),
-                                        "https://docs.warp.dev/support-and-community/plans-and-billing/add-on-credits".to_string(),
-                                    ),
-                                ])]);
-                                Flex::row()
-                                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                    .with_child(
-                                        Container::new(
-                                            ConstrainedBox::new(
-                                                Icon::CheckCircleBroken
-                                                    .to_galaxyui_icon(Fill::Solid(theme.ansi_fg_green()))
-                                                    .finish(),
-                                            )
-                                            .with_width(14.)
-                                            .with_height(14.)
-                                            .finish(),
-                                        )
-                                        .with_margin_right(4.)
-                                        .finish(),
-                                    )
-                                    .with_child(
-                                        FormattedTextElement::new(
-                                            formatted_text,
-                                            14.,
-                                            appearance.ui_font_family(),
-                                            appearance.ui_font_family(),
-                                            blended_colors::text_sub(theme, blended_colors::neutral_1(theme)),
-                                            HighlightedHyperlink::default(),
-                                        )
-                                        .register_default_click_handlers(|url, ctx, _| {
-                                            ctx.dispatch_typed_action(FreeTierLimitHitModalAction::OpenUrl(url.url.clone()));
-                                        })
-                                        .finish(),
-                                    )
-                                    .finish()
-                            })
-                            .with_margin_bottom(8.)
-                            .finish(),
-                        )
-                        .with_child(
-                            Container::new({
-                                let formatted_text = FormattedText::new([FormattedTextLine::Line(vec![
-                                    FormattedTextFragment::hyperlink(
-                                        "Extended cloud agents access".to_string(),
-                                        "https://www.warp.dev/oz".to_string(),
-                                    ),
-                                ])]);
-                                Flex::row()
-                                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                    .with_child(
-                                        Container::new(
-                                            ConstrainedBox::new(
-                                                Icon::CheckCircleBroken
-                                                    .to_galaxyui_icon(Fill::Solid(theme.ansi_fg_green()))
-                                                    .finish(),
-                                            )
-                                            .with_width(14.)
-                                            .with_height(14.)
-                                            .finish(),
-                                        )
-                                        .with_margin_right(4.)
-                                        .finish(),
-                                    )
-                                    .with_child(
-                                        FormattedTextElement::new(
-                                            formatted_text,
-                                            14.,
-                                            appearance.ui_font_family(),
-                                            appearance.ui_font_family(),
-                                            blended_colors::text_sub(theme, blended_colors::neutral_1(theme)),
-                                            HighlightedHyperlink::default(),
-                                        )
-                                        .register_default_click_handlers(|url, ctx, _| {
-                                            ctx.dispatch_typed_action(FreeTierLimitHitModalAction::OpenUrl(url.url.clone()));
-                                        })
-                                        .finish(),
-                                    )
-                                    .finish()
-                            })
-                            .finish(),
-                        )
                         .finish(),
                 )
                 .with_child(
@@ -453,9 +367,6 @@ impl TypedActionView for FreeTierLimitHitModal {
                     ctx
                 );
             }
-            FreeTierLimitHitModalAction::OpenUrl(url) => {
-                ctx.open_url(url);
-            }
         }
     }
 }
@@ -470,5 +381,4 @@ pub enum FreeTierLimitHitModalEvent {
 pub enum FreeTierLimitHitModalAction {
     Close,
     OpenUpgrade,
-    OpenUrl(String),
 }

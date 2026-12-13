@@ -334,8 +334,7 @@ pub enum WorkspaceAction {
         source: PaletteSource,
     },
     ShowUpgrade,
-    ShowReferralSettingsPage,
-    JoinSlack,
+    ViewTroubleshooting,
     ViewUserDocs,
     ViewLatestChangelog,
     ViewPrivacyPolicy,
@@ -1058,8 +1057,7 @@ impl WorkspaceAction {
             | OpenPalette { .. }
             | TogglePalette { mode: _, source: _ }
             | ShowUpgrade
-            | ShowReferralSettingsPage
-            | JoinSlack
+            | ViewTroubleshooting
             | ViewUserDocs
             | ViewLatestChangelog
             | ViewPrivacyPolicy

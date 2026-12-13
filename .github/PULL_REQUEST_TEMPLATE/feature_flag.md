@@ -28,7 +28,7 @@ This PR template helps ensure that as we launch new features we appropriately co
 
 - [ ] Help content
 - [ ] Changelog entry (add entry below)
-- [ ] [Telemetry entry](https://docs.warp.dev/getting-started/privacy#exhaustive-telemetry-table) (if applicable)
+- [ ] Review [Galaxy data and privacy](https://github.com/rkw6086/galaxy/wiki/Data-and-Privacy) for changes to diagnostics or data collection
 - [ ] Metrics dashboard in Metabase
 - [ ] Tweet (if appropriate)
 - [ ] Blog post (if appropriate)

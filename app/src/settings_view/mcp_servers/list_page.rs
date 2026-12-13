@@ -1141,7 +1141,7 @@ impl MCPServersListPageView {
                 ),
                 FormattedTextFragment::hyperlink(
                     "See supported providers.",
-                    "https://docs.warp.dev/agent-platform/capabilities/mcp#file-based-mcp-servers",
+                    crate::util::links::MCP,
                 ),
             ]
         });
@@ -1177,10 +1177,7 @@ impl MCPServersListPageView {
     fn render_page_body(&self, appearance: &Appearance, app: &AppContext) -> Box<dyn Element> {
         let description_fragments = vec![
             FormattedTextFragment::plain_text(DESCRIPTION_TEXT),
-            FormattedTextFragment::hyperlink(
-                "Learn more.",
-                "https://docs.warp.dev/agent-platform/capabilities/mcp",
-            ),
+            FormattedTextFragment::hyperlink("Learn more.", crate::util::links::MCP),
         ];
 
         let description = FormattedTextElement::new(

@@ -631,8 +631,11 @@ impl BuildPlanMigrationModal {
         features_list.add_child(and_more);
 
         let learn_more_fragments = vec![
-            FormattedTextFragment::plain_text("Learn more on our "),
-            FormattedTextFragment::hyperlink("pricing page", "https://www.warp.dev/pricing"),
+            FormattedTextFragment::plain_text("Learn about "),
+            FormattedTextFragment::hyperlink(
+                "hosted feature limits",
+                crate::util::links::HOSTED_FEATURES,
+            ),
             FormattedTextFragment::plain_text("."),
         ];
         let learn_more = Container::new(
@@ -647,7 +650,7 @@ impl BuildPlanMigrationModal {
             .with_hyperlink_font_color(appearance.theme().accent().into_solid())
             .register_default_click_handlers(|_url, ctx, _| {
                 ctx.dispatch_typed_action(BuildPlanMigrationModalViewAction::OpenUrl(
-                    "https://www.warp.dev/pricing",
+                    crate::util::links::HOSTED_FEATURES,
                 ));
             })
             .finish(),

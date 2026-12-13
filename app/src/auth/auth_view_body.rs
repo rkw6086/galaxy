@@ -42,7 +42,7 @@ use crate::themes::theme::Fill as ThemeFill;
 use crate::util::color::{darken, lighten};
 use crate::{report_error, send_telemetry_from_ctx, send_telemetry_sync_from_ctx};
 
-const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
+const DATA_PRIVACY_URL: &str = crate::util::links::DATA_AND_PRIVACY;
 
 const COMMON_BODY_UI_FONT_SIZE: f32 = 12.;
 const AUTH_MODAL_GAP: f32 = 16.;
@@ -84,7 +84,7 @@ struct MouseStateHandles {
     confirm_login_later_mouse_state_handle: MouseStateHandle,
     show_auth_token_input_mouse_state_handle: MouseStateHandle,
     copy_browser_url_mouse_state_handle: MouseStateHandle,
-    tos_mouse_state_handle: MouseStateHandle,
+    data_privacy_mouse_state_handle: MouseStateHandle,
     sign_up_mouse_state_handle: MouseStateHandle,
     learn_more_mouse_state_handle: MouseStateHandle,
     privacy_settings_mouse_state_handle: MouseStateHandle,
@@ -330,7 +330,7 @@ impl AuthViewBody {
             Flex::row()
                 .with_child(
                     ui_builder
-                        .span("By continuing, you agree to Warp's ")
+                        .span("Learn about Galaxy’s ")
                         .with_style(disclaimer_styles)
                         .build()
                         .finish(),
@@ -338,10 +338,12 @@ impl AuthViewBody {
                 .with_child(
                     ui_builder
                         .link(
-                            "Terms of Service".into(),
-                            Some(TOS_URL.into()),
+                            "data and privacy".into(),
+                            Some(DATA_PRIVACY_URL.into()),
                             None,
-                            self.mouse_state_handles.tos_mouse_state_handle.clone(),
+                            self.mouse_state_handles
+                                .data_privacy_mouse_state_handle
+                                .clone(),
                         )
                         .soft_wrap(false)
                         .with_style(link_styles)
@@ -606,10 +608,10 @@ impl AuthViewBody {
 
         let text = match self.variant {
             AuthViewVariant::RequireLoginCloseable  => {
-                "In order to use Warp’s AI features or collaborate with others, please create an account."
+                "This hosted feature requires an account. You can connect your own model provider in Galaxy settings."
             }
             AuthViewVariant::HitDriveObjectLimitCloseable => {
-                "In order to create more objects in Warp Drive, please create an account."
+                "Creating more shared objects requires an account with the hosting service."
             }
             AuthViewVariant::ShareRequirementCloseable => {
                 "In order to share, please create an account."
@@ -638,10 +640,10 @@ impl AuthViewBody {
         };
 
         let text = match self.variant {
-            AuthViewVariant::Initial => "Welcome to Warp!",
+            AuthViewVariant::Initial => "Welcome to Galaxy!",
             AuthViewVariant::RequireLoginCloseable
             | AuthViewVariant::HitDriveObjectLimitCloseable
-            | AuthViewVariant::ShareRequirementCloseable => "Sign up for Warp",
+            | AuthViewVariant::ShareRequirementCloseable => "Sign up for hosted features",
         };
 
         ui_builder
@@ -996,7 +998,7 @@ impl View for AuthViewBody {
 
     fn accessibility_contents(&self, _: &AppContext) -> Option<AccessibilityContent> {
         Some(AccessibilityContent::new(
-            "Welcome to Warp!",
+            "Welcome to Galaxy!",
             "Press enter to open your browser to Sign Up or Sign In.",
             WarpA11yRole::HelpRole,
         ))

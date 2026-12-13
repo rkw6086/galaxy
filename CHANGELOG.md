@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Open the Galaxy wiki, troubleshooting guide, and issue forms directly from Help. Settings, terminal errors, and agent tips now link to Galaxy guides.
+
 - Get a fresh Beta for each push to `master`. Nightly users should [install Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) once to keep receiving updates. Stable updates still follow version tags.
 - Run background jobs over SSH with updated Linux Wormhole helpers. Galaxy repairs incompatible installations on connection and leaves active sessions running.
 

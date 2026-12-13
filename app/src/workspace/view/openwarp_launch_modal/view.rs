@@ -25,9 +25,8 @@ use crate::view_components::action_button::{ActionButton, ActionButtonTheme, But
 const MODAL_WIDTH: f32 = 420.;
 const HERO_HEIGHT: f32 = 92.;
 const HERO_IMAGE_PATH: &str = "async/png/onboarding/openwarp_launch_banner.png";
-const REPO_URL: &str = "https://github.com/warpdotdev/warp";
-const CONTRIBUTING_URL: &str = "https://github.com/warpdotdev/warp/blob/master/CONTRIBUTING.md";
-const OZ_URL: &str = "https://oz.warp.dev";
+const REPO_URL: &str = "https://github.com/rkw6086/galaxy";
+const CONTRIBUTING_URL: &str = "https://github.com/rkw6086/galaxy/blob/master/CONTRIBUTING.md";
 
 struct InlineLink {
     text: &'static str,
@@ -46,19 +45,19 @@ const FEATURE_ITEMS: &[FeatureItem] = &[
     FeatureItem {
         icon: Icon::HeartHand,
         title: "Contribute",
-        description: "Galaxy's client code is now open source. Get started by using the /feedback skill to open an issue, and follow the contribution guidelines here.",
+        description: "Galaxy's client code is now open source. Read the contribution guidelines here.",
         inline_link: Some(InlineLink {
             text: "here",
             url: CONTRIBUTING_URL,
         }),
     },
     FeatureItem {
-        icon: Icon::Oz,
-        title: "Open Automated Development",
-        description: "The Galaxy repo is managed by an agent-first workflow powered by Oz, our cloud agent orchestration platform.",
+        icon: Icon::BookOpen,
+        title: "Agent profiles",
+        description: "Choose the models and permissions your agents can use with Galaxy profiles.",
         inline_link: Some(InlineLink {
-            text: "Oz",
-            url: OZ_URL,
+            text: "Galaxy profiles",
+            url: crate::util::links::PROFILES,
         }),
     },
     FeatureItem {

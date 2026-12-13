@@ -45,7 +45,7 @@ use crate::themes::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
 use crate::{send_telemetry_from_ctx, send_telemetry_sync_from_ctx};
 
-const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
+const DATA_PRIVACY_URL: &str = crate::util::links::DATA_AND_PRIVACY;
 
 // ---------------------------------------------------------------------------
 // Init (keybindings)
@@ -211,7 +211,7 @@ pub struct LoginSlideView {
     dialog_close_button: button::Button,
 
     // Mouse states for links
-    tos_mouse_state: MouseStateHandle,
+    data_privacy_mouse_state: MouseStateHandle,
     privacy_settings_mouse_state: MouseStateHandle,
     copy_url_mouse_state: MouseStateHandle,
     enter_token_mouse_state: MouseStateHandle,
@@ -355,7 +355,7 @@ impl LoginSlideView {
             dialog_login_button: button::Button::default(),
             dialog_skip_button: button::Button::default(),
             dialog_close_button: button::Button::default(),
-            tos_mouse_state: MouseStateHandle::default(),
+            data_privacy_mouse_state: MouseStateHandle::default(),
             privacy_settings_mouse_state: MouseStateHandle::default(),
             copy_url_mouse_state: MouseStateHandle::default(),
             enter_token_mouse_state: MouseStateHandle::default(),
@@ -542,7 +542,7 @@ impl LoginSlideView {
             ),
             LoginPurpose::ThirdParty => (
                 "Create an account",
-                "Create a Warp account to enable AI-powered planning, coding, and automations.",
+                "Sign in to access hosted features. To use your own model provider, open Galaxy settings.",
             ),
         };
         let title = FormattedTextElement::from_str(title_text, appearance.ui_font_family(), 36.)
@@ -562,17 +562,17 @@ impl LoginSlideView {
                 .with_line_height_ratio(1.0)
                 .finish();
 
-        // TOS and Privacy links
+        // Privacy documentation and controls
         let disclaimer_styles = UiComponentStyles {
             font_color: Some(sub_text_color),
             font_size: Some(12.),
             ..Default::default()
         };
 
-        let tos_line = Flex::row()
+        let data_privacy_line = Flex::row()
             .with_child(
                 ui_builder
-                    .span("By continuing, you agree to Warp's ")
+                    .span("Learn about Galaxy’s ")
                     .with_style(disclaimer_styles)
                     .build()
                     .finish(),
@@ -580,10 +580,10 @@ impl LoginSlideView {
             .with_child(
                 ui_builder
                     .link(
-                        "Terms of Service".into(),
-                        Some(TOS_URL.into()),
+                        "data and privacy".into(),
+                        Some(DATA_PRIVACY_URL.into()),
                         None,
-                        self.tos_mouse_state.clone(),
+                        self.data_privacy_mouse_state.clone(),
                     )
                     .soft_wrap(false)
                     .with_style(UiComponentStyles {
@@ -626,7 +626,11 @@ impl LoginSlideView {
         let disclaimers = Container::new(
             Flex::column()
                 .with_child(privacy_line)
-                .with_child(Container::new(tos_line).with_margin_top(8.).finish())
+                .with_child(
+                    Container::new(data_privacy_line)
+                        .with_margin_top(8.)
+                        .finish(),
+                )
                 .finish(),
         )
         .with_margin_top(24.)
@@ -964,7 +968,7 @@ impl LoginSlideView {
             ),
             LoginPurpose::WarpAgent | LoginPurpose::ThirdParty => (
                 "Continue without signing in?",
-                "Without an account, you won't have access to Warp's AI features. Sign in anytime to unlock agents and other AI features.",
+                "You can connect your own model provider in Galaxy settings without signing in here.",
                 &[],
                 "Sign in",
             ),

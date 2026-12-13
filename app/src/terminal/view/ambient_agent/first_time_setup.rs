@@ -156,14 +156,12 @@ impl FirstTimeCloudAgentSetupView {
             .finish(),
         );
 
-        // Description with "Visit docs" link
+        // Description with "View limitations" link
         let description_fragments = vec![
-            FormattedTextFragment::plain_text(
-                "Use Oz cloud agents to run parallel agents, build agents that run autonomously, and check in on your agents from anywhere. ",
-            ),
+            FormattedTextFragment::plain_text("Oz requires a separate hosted service. "),
             FormattedTextFragment::hyperlink(
-                "Visit docs",
-                "https://docs.warp.dev/agent-platform/cloud-agents/overview",
+                "View limitations",
+                crate::util::links::HOSTED_FEATURES,
             ),
         ];
         column.add_child(

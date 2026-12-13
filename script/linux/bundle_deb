@@ -54,7 +54,7 @@ VERSION="$(echo "$GIT_RELEASE_TAG" | sed -E "s/^v//; s/([a-z]+)_/\1./")"
 mkdir "$DEBIAN_DIR"
 sed \
     -e '/^Description:/,$d' \
-    -e "s#@@PACKAGE_NAME@@#$PACKAGE_NAME#g; s#@@CHANNEL_SUFFIX@@#$CHANNEL_SUFFIX#g; s#@@VERSION@@#$VERSION#g; s#@@ARCH@@#$ARCH#g; s#Warp Linux Maintainers <linux-maintainers@warp.dev>#Ryan Ward <ryan.ward@samsung.com>#g; s#https://warp.dev/#https://github.com/rkw6086/galaxy#g" \
+    -e "s#@@PACKAGE_NAME@@#$PACKAGE_NAME#g; s#@@CHANNEL_SUFFIX@@#$CHANNEL_SUFFIX#g; s#@@VERSION@@#$VERSION#g; s#@@ARCH@@#$ARCH#g; s#Warp Linux Maintainers <linux-maintainers@warp.dev>#Ryan Ward <ryan.ward@samsung.com>#g" \
     < "$TEMPLATE_DIR/control.template" \
     > "$DEBIAN_DIR/control"
 cat >> "$DEBIAN_DIR/control" <<'CONTROL'
