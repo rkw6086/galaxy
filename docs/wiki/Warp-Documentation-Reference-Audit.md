@@ -32,7 +32,7 @@ The focused slice contains 91 runtime UI/message candidates, 50 retained hosted/
 | Provider/profile/MCP tips | `app/src/ai/agent_tips.rs`, `app/src/settings_view/ai_page.rs`, `app/src/settings_view/mcp_servers/list_page.rs` | Help points to upstream capability pages. Use the Galaxy [provider](https://github.com/rkw6086/galaxy/wiki/Providers-and-Models) and [permissions/tools](https://github.com/rkw6086/galaxy/wiki/Profiles-Permissions-and-Tools) guides. |
 | Terminal/setup/error help | `app/src/terminal/view.rs`, `app/src/terminal/view/shell_terminated_banner.rs`, `app/src/settings_view/features_page.rs` | Replace with verified Galaxy terminal/settings/troubleshooting content and preserve relevant anchors. |
 | Generated launch-config comments | `app/src/user_config/mod.rs:35`, `app/src/launch_configs/save_modal.rs:535` | New user files can inherit an upstream docs link. Review generated comments as well as clickable UI. |
-| Public FAQ/security policy | `FAQ.md:137–144`, `SECURITY.md:11–12` | Still directs users to Warp help/security contacts. Galaxy private vulnerability reporting is not enabled; a verified private channel needs a maintainer decision. |
+| Public FAQ/security policy | `FAQ.md:137–144`, `SECURITY.md:11–12` | The audited revision directed users to Warp contacts. Galaxy has since removed those links. |
 | Privacy / terms / support contacts | Various auth, onboarding, billing and repository files | These require project-owner policy/contact review. A wiki page must not silently substitute a new legal policy or invent a support address. |
 
 ## Topic mapping
@@ -49,7 +49,7 @@ The focused slice contains 91 runtime UI/message candidates, 50 retained hosted/
 | Upstream changelog | [Galaxy Releases](https://github.com/rkw6086/galaxy/releases) and [Galaxy CHANGELOG](https://github.com/rkw6086/galaxy/blob/master/CHANGELOG.md) |
 | Hosted environments, cloud triggers, hosted billing/sharing | [Known limitations](https://github.com/rkw6086/galaxy/wiki/Troubleshooting#docker-and-hosted-environments); do not advertise an unsupported Galaxy service |
 | Ordinary bug reports | [Galaxy Issues](https://github.com/rkw6086/galaxy/issues) |
-| Security reports, legal terms, community contacts | Maintainer-owned decisions; do not replace with an unrelated page or public issue form |
+| Legal terms and community contacts | Remove obsolete links unless a maintainer has verified a replacement. |
 
 ## What should not be blindly renamed
 
@@ -61,7 +61,7 @@ The focused slice contains 91 runtime UI/message candidates, 50 retained hosted/
 
 ## Completion criteria for the later link migration
 
-1. Establish verified Galaxy support, private security, legal/privacy, and community destinations where needed.
+1. Verify Galaxy support, privacy, and community destinations where needed.
 2. Replace central documentation/issues constants and generated-file help links with reviewed Galaxy targets.
 3. Map topic-specific links and anchors to real wiki sections; keep unsupported hosted features clearly unavailable.
 4. Check menu items, settings help, error banners, tips, generated configs, repository prose, and packaged metadata independently.

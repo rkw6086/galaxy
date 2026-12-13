@@ -11,8 +11,7 @@ issues, developing changes, and preparing a reviewable contribution.
   or screenshots that do not contain secrets.
 - For a larger feature, describe the user problem and agree on the shape of the change before
   implementing it. Keep product and technical plans under `plans/` or `specs/` as appropriate.
-- Report security vulnerabilities privately using [SECURITY.md](SECURITY.md). Do not publish
-  exploitable details in an issue or pull request.
+- Keep exploit details and credentials out of public issues and pull requests.
 
 ## Development setup
 

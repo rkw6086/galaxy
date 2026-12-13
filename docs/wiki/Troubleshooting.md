@@ -97,9 +97,7 @@ Use [Galaxy GitHub Issues](https://github.com/rkw6086/galaxy/issues) for ordinar
 - Provider connection name/model ID and active profile when relevant.
 - Sanitized error text, timestamps with timezone, and session/run IDs available in the activity capture.
 
-Review attachments before submitting them. Remove credentials, authentication headers/tokens, private file content, and unrelated conversation data. Do not post a security exploit or secret publicly to establish a private contact.
-
-**Private security reporting is a known documentation gap.** At this audit, GitHub private vulnerability reporting was disabled for the Galaxy repository, while `SECURITY.md` and the inherited FAQ still pointed to Warp's security contacts/advisories. Those upstream contacts are not verified Galaxy reporting channels. A maintainer must establish and publish Galaxy's private reporting route; this wiki does not invent an email address or promise an enabled reporting button.
+Review attachments before submitting them. Remove credentials, authentication headers, tokens, private file content, and unrelated conversation data. Keep exploit details out of public reports.
 
 ## Implementation references
 

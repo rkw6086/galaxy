@@ -17,8 +17,6 @@ You can use the local terminal without signing in. AI features use the provider 
 
 Start with [Troubleshooting](https://github.com/rkw6086/galaxy/wiki/Troubleshooting). For ordinary bugs and feature requests, [search existing issues](https://github.com/rkw6086/galaxy/issues) and [choose an issue template](https://github.com/rkw6086/galaxy/issues/new/choose). Include your Galaxy version or Beta commit, operating system, and steps to reproduce the problem. Remove credentials and private content from logs and screenshots.
 
-For a security concern, follow [the private reporting guidance](SECURITY.md). Keep sensitive details out of public issues.
-
 ## Can I build or contribute to Galaxy?
 
 Yes. See [Building from source](https://github.com/rkw6086/galaxy/wiki/Building-from-Source), the [contribution guide](CONTRIBUTING.md), and [licensing information](README.md#licensing). The [Galaxy wiki](https://github.com/rkw6086/galaxy/wiki/Home) lists all the guides.
