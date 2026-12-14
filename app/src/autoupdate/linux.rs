@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,6 +29,38 @@ struct GalaxyPackage {
     version: VersionInfo,
 }
 
+pub(super) fn discard_staged_package() {
+    // The static won't be dropped at exit. An active installer keeps its own
+    // Arc until it finishes using the package.
+    GALAXY_PACKAGE.lock().take();
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Galaxy package installer failed ({0})")]
+struct PackageInstallFailure(command::ExitStatus);
+
+pub(super) fn install_failure_message(error: &anyhow::Error) -> &'static str {
+    // pkexec reserves 126 for a dismissed prompt and 127 for authorization
+    // or startup failures. Keep raw process and verification errors in the log.
+    let code = error
+        .downcast_ref::<PackageInstallFailure>()
+        .and_then(|failure| failure.0.code());
+    match code {
+        Some(126) => "Administrator approval was cancelled. Check for updates to try again.",
+        Some(127) => "Galaxy could not start the installer with administrator access. Try again from your desktop or download the package from GitHub.",
+        _ => "Galaxy could not install the update. Check for updates to try again, or download the release from GitHub.",
+    }
+}
+
+fn create_update_directory() -> std::io::Result<tempfile::TempDir> {
+    // The signed downloader requires a private parent. Request owner-only
+    // permissions at creation, regardless of the desktop launcher's umask.
+    tempfile::Builder::new()
+        .prefix("galaxy-update-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+}
+
 async fn supports_galaxy_package_install() -> bool {
     // A portable installation must not silently install a second system copy.
     let expected = Path::new("/opt/galaxy/galaxy-oss/galaxy-oss");
@@ -54,9 +87,7 @@ pub(super) async fn download_update_and_cleanup(
         if !update.asset_name.ends_with("_amd64.deb") || !supports_galaxy_package_install().await {
             return Ok(DownloadReady::NeedsAuthorization);
         }
-        let directory = tempfile::Builder::new()
-            .prefix("galaxy-update-")
-            .tempdir()?;
+        let directory = create_update_directory()?;
         let path = directory.path().join("galaxy-update.deb");
         super::github::download_verified(version_info, &path, progress).await?;
         *GALAXY_PACKAGE.lock() = Some(Arc::new(GalaxyPackage {
@@ -132,10 +163,7 @@ pub(super) fn apply_update(
                         .stderr(command::Stdio::null())
                         .status()
                         .await?;
-                    anyhow::ensure!(
-                        status.success(),
-                        "Galaxy package installation was cancelled or failed ({status})"
-                    );
+                    anyhow::ensure!(status.success(), PackageInstallFailure(status));
                     Ok(())
                 },
                 move |state, result, ctx| {

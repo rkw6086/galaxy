@@ -57,7 +57,7 @@ pub enum AutoupdateStage {
     CheckingForUpdate,
     /// The new version is being downloaded.
     DownloadingUpdate,
-    /// An update exists but the user does not have authorization to install it.
+    /// An update exists but installation failed or requires manual authorization.
     UnableToUpdateToNewVersion { new_version: VersionInfo },
     /// An update has been downloaded and is ready for relaunch.
     UpdateReady {
@@ -524,7 +524,10 @@ impl AutoupdateState {
                 }
             }
             AutoupdateStage::UnableToUpdateToNewVersion { .. } => {
-                "The update is available. Download the release to install it manually.".to_owned()
+                self.last_check_error.clone().unwrap_or_else(|| {
+                    "The update is available. Download the release to install it manually."
+                        .to_owned()
+                })
             }
             AutoupdateStage::UnableToLaunchNewVersion { .. } => {
                 self.last_check_error.clone().unwrap_or_else(|| {
@@ -879,9 +882,9 @@ impl AutoupdateState {
             }
             Err(error) => {
                 log::warn!("Galaxy update installation failed: {error:#}");
-                self.last_check_error = Some("Galaxy could not install the update. Check for updates to try again, or download the release from GitHub.".to_owned());
+                self.last_check_error = Some(linux::install_failure_message(&error).to_owned());
                 self.set_autoupdate_stage(
-                    AutoupdateStage::UnableToLaunchNewVersion { new_version },
+                    AutoupdateStage::UnableToUpdateToNewVersion { new_version },
                     ctx,
                 );
                 false
@@ -1337,6 +1340,10 @@ pub fn cancel_relaunch(app: &mut AppContext) {
 }
 
 pub fn spawn_child_if_necessary(app: &mut AppContext) {
+    // This shutdown hook also runs on an ordinary quit after a failed or deferred install.
+    #[cfg(target_os = "linux")]
+    linux::discard_staged_package();
+
     let relaunch_handle = RelaunchModel::handle(app);
     let status = relaunch_handle.as_ref(app).relaunch_status;
 
