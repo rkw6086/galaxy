@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [4.1.0]
+
+- Connect your xAI SuperGrok subscription as a model provider. Choose **Connect SuperGrok** in Settings → Providers or during first-run setup, open the sign-in page, and enter the code Galaxy shows. Galaxy finds the models available to your subscription, or you can enter a model ID such as `grok-4.6`. Choose **Disconnect SuperGrok** to remove the saved session.
+
+- Test a Bedrock connection before saving it. Galaxy saves only a connection that passed the test and lists only models that passed AWS access checks. Bedrock models whose IDs match another provider's stay on their verified Bedrock route. When automatic sign-in is enabled, Galaxy starts AWS SSO sign-in if the session has expired and retries. Bedrock setup switches now have labels, and model lists scroll fully below pinned headers.
+- Copy the version, and the source commit when shown, from About Galaxy.
+- Keep Linux update downloads in a private folder. If administrator approval for a Linux update is cancelled or the installer cannot start with administrator access, Galaxy now says which happened.
+
 - Open the Galaxy wiki, troubleshooting guide, and issue forms directly from Help. Settings, terminal errors, and agent tips now link to Galaxy guides.
 
 - Get a fresh Beta for each push to `master`. Nightly users should [install Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) once to keep receiving updates. Stable updates still follow version tags.
@@ -9,8 +17,6 @@
 
 - Fly into a full-screen spiral galaxy accompanied by “Forward Motion.” Choose **Next** at the title screen to learn about providers, terminal commands, split panes, profiles, and your first chat. Provider setup is optional. You can mute the music at any time in the guide, and it fades out when you open the workspace. Replay the welcome and guide with **Open Galaxy Setup** in the Command Palette.
 - Check both Screen Recording and Accessibility when starting computer control on macOS. Failed clicks, keystrokes, and screenshots now show the reason in the chat.
-- Reuse bounded compiler caches, Cargo downloads, and pinned packaging tools across native GitHub builds, while rebuilding and verifying each release's application metadata and signed packages.
-- Prevent oversized model output limits from consuming the context window and blocking new chats. Keep context accounting, compaction, and the actual reply budget aligned.
 
 ## [4.0.6]
 
