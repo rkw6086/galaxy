@@ -55,7 +55,16 @@ impl TypedActionView for UpdateDialog {
             UpdateDialogAction::RetryDownload => AutoupdateState::handle(ctx)
                 .update(ctx, |state, ctx| state.retry_dialog_download(ctx)),
             UpdateDialogAction::OpenRelease => {
-                let url = github::release_page(AutoupdateState::as_ref(ctx).dialog_version());
+                let state = AutoupdateState::as_ref(ctx);
+                let url = if matches!(
+                    state.stage(),
+                    AutoupdateStage::UnableToUpdateToNewVersion { .. }
+                        | AutoupdateStage::UnableToLaunchNewVersion { .. }
+                ) {
+                    github::manual_download_url(state.dialog_version())
+                } else {
+                    github::release_page(state.dialog_version())
+                };
                 ctx.open_url(&url);
             }
             UpdateDialogAction::Later => ctx.dispatch_typed_action_deferred(ModalAction::Close),

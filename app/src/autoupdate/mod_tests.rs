@@ -506,6 +506,86 @@ fn test_successful_download_after_failure_replaces_preserved_download() {
 }
 
 #[test]
+fn retained_stage_keeps_ready_download_and_manual_offer() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let autoupdate_state = initialize_app(&mut app);
+
+        app.update_model(&autoupdate_state, |autoupdate, _| {
+            let version = make_version_info("4.1.0", false);
+            autoupdate.dialog_version = Some(version.clone());
+            autoupdate.downloaded_update = Some(DownloadedUpdate {
+                version: version.clone(),
+                update_id: "ready".to_owned(),
+            });
+            assert!(matches!(
+                autoupdate.retained_download_stage(),
+                AutoupdateStage::UpdateReady { .. }
+            ));
+
+            autoupdate.downloaded_update = None;
+            autoupdate.manual_update_required = true;
+            assert!(matches!(
+                autoupdate.retained_download_stage(),
+                AutoupdateStage::UnableToUpdateToNewVersion { .. }
+            ));
+        });
+    });
+}
+
+#[test]
+fn retry_download_is_hidden_when_manual_install_is_required() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let autoupdate_state = initialize_app(&mut app);
+
+        app.update_model(&autoupdate_state, |autoupdate, _| {
+            autoupdate.dialog_version = Some(make_version_info("4.1.0", false));
+            autoupdate.last_check_error = Some("download failed".to_owned());
+            autoupdate.stage = AutoupdateStage::NoUpdateAvailable;
+            autoupdate.manual_update_required = true;
+            assert!(!autoupdate.can_retry_dialog_download());
+        });
+    });
+}
+
+#[test]
+fn cooldown_check_error_is_not_worded_as_a_failure() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let autoupdate_state = initialize_app(&mut app);
+
+        app.update_model(&autoupdate_state, |autoupdate, ctx| {
+            autoupdate.stage = AutoupdateStage::UpdateReady {
+                new_version: make_version_info("4.1.0", false),
+                update_id: "ready".to_owned(),
+            };
+            autoupdate.dialog_version = Some(make_version_info("4.1.0", false));
+            autoupdate.downloaded_update = Some(DownloadedUpdate {
+                version: make_version_info("4.1.0", false),
+                update_id: "ready".to_owned(),
+            });
+            autoupdate.on_update_check_complete(
+                RequestType::ManualCheck,
+                "check".to_owned(),
+                Err(anyhow!("{}", super::github::CHECK_COOLDOWN_MESSAGE)),
+                false,
+                ctx,
+            );
+            assert!(matches!(
+                autoupdate.stage,
+                AutoupdateStage::UpdateReady { .. }
+            ));
+            let message = autoupdate.status_message();
+            assert!(
+                !message.contains("Update failed"),
+                "cooldown must not be worded as a failure: {message}"
+            );
+        });
+    });
+}
+
+#[test]
 fn test_should_update() {
     App::test((), |mut app| async move {
         app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));

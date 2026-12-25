@@ -85,14 +85,19 @@ The complete checksum manifest covers multiple platforms and the update metadata
 
 Official builds show a dialog when an update is available. It shows download progress and release notes, then offers installation once the package is verified. Choose **Later** to keep working while the download continues. Reopen it under **Settings → About → View update details**, or select **Check for updates** to check manually.
 
+A manual check within five minutes of the previous check reuses the last signed result after validating it again. That result is shown as up to date or as the available update. The five-minute window does not contact GitHub again, and it is not reported as a failed update. GitHub rate limits still apply when a new request is required.
+
+If a Linux package install is cancelled or fails, Galaxy keeps the verified package and offers **Install update and restart** again. You do not need another check or download for that retry.
+
 The app authenticates a signed Ed25519 update manifest, then checks the selected payload's name, size, and SHA-256 before installation. Beta offers an update when the published commit differs from the installed commit. Rebuilding the same commit does not trigger an alert. Tagged builds offer only a strictly higher stable version. Install the desired track manually to change tracks.
 
 Platform behavior differs:
 
 - **macOS:** downloads and verifies the selected DMG, then prepares the app update and relaunch.
 - **Windows:** downloads and verifies the native installer for the update handoff.
-- **Linux `.deb`:** automatic installation requires the canonical packaged executable, an installed `galaxy-oss` Debian package, `apt-get`, and `pkexec` with a working desktop authorization agent. The operating system handles the administrator prompt; Galaxy does not read your password.
-- **Portable Linux, custom paths, or unsupported package authorization:** use the public download/manual installation path offered by the updater.
+- **Linux `.deb`:** automatic installation requires the canonical packaged executable, an installed `galaxy-oss` Debian package, `apt-get`, and `pkexec` with a working desktop authorization agent. The operating system handles the administrator prompt; Galaxy does not read your password. If `pkexec` is missing, Galaxy says so and offers the `.deb` download.
+- **Portable Linux:** Galaxy cannot replace a portable copy itself. It offers the `.tar.gz` archive, not the `.deb`. Extract the new archive and replace the existing copy.
+- **Custom paths or unsupported package authorization:** Galaxy states the reason and offers the matching release download.
 
 Older versions without the updater need one manual installation of an official updater-enabled build. Local source builds, unsigned pull-request builds, and the independent Windows validation installer are not official automatic-update builds.
 

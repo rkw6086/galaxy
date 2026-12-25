@@ -112,6 +112,8 @@ pub struct AutoupdateState {
     download_progress: Option<DownloadProgress>,
     /// The last eligible signed update, including while its download is in flight or failed.
     dialog_version: Option<VersionInfo>,
+    /// True when this copy cannot install the offered update itself.
+    manual_update_required: bool,
     /// Consumed by the foreground workspace, including on return from the background.
     dialog_pending: bool,
     /// Holds requests for update checks that are awaiting to be executed. We need this because we
@@ -137,6 +139,7 @@ impl AutoupdateState {
             downloaded_update: None,
             download_progress: None,
             dialog_version: None,
+            manual_update_required: false,
             dialog_pending: false,
             request_queue: VecDeque::new(),
             polling_started: false,
@@ -298,7 +301,10 @@ impl AutoupdateState {
             async move {
                 let update_id = new_update_id();
                 let channel = ChannelState::channel();
-                log::info!("Checking for update on channel {channel}. Update id is {update_id}");
+                log::info!(
+                    "Checking for Galaxy update on channel {}. Update id is {update_id}",
+                    channel.local_control_channel_name()
+                );
                 let version = if github::is_galaxy_updater() {
                     github::fetch_version(request_type == RequestType::ManualCheck).await
                 } else {
@@ -487,9 +493,18 @@ impl AutoupdateState {
     }
 
     pub fn can_retry_dialog_download(&self) -> bool {
-        self.dialog_version.is_some()
-            && self.last_check_error.is_some()
-            && self.stage == AutoupdateStage::NoUpdateAvailable
+        if self.dialog_version.is_none()
+            || self.last_check_error.is_none()
+            || self.stage != AutoupdateStage::NoUpdateAvailable
+            || self.manual_update_required
+        {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        if github::is_galaxy_updater() && !linux::can_retry_package_download() {
+            return false;
+        }
+        true
     }
 
     pub fn retry_dialog_download(&mut self, ctx: &mut ModelContext<Self>) {
@@ -525,7 +540,7 @@ impl AutoupdateState {
             }
             AutoupdateStage::UnableToUpdateToNewVersion { .. } => {
                 self.last_check_error.clone().unwrap_or_else(|| {
-                    "The update is available. Download the release to install it manually."
+                    "The update is available. Download the matching release file to install it manually."
                         .to_owned()
                 })
             }
@@ -619,13 +634,24 @@ impl AutoupdateState {
                 ctx.emit(AutoupdateStateEvent::UpdateAvailable);
             }
             Ok(UpdateReady::No) => {
-                if github::is_galaxy_updater() {
+                if github::is_galaxy_updater()
+                    && !matches!(
+                        self.stage,
+                        AutoupdateStage::UnableToUpdateToNewVersion { .. }
+                    )
+                {
                     self.dialog_version = None;
                     self.dialog_pending = false;
                     self.downloaded_update = None;
+                    self.manual_update_required = false;
                 }
-                self.stage = AutoupdateStage::NoUpdateAvailable;
-                log::info!("No update available");
+                if !matches!(
+                    self.stage,
+                    AutoupdateStage::UnableToUpdateToNewVersion { .. }
+                ) {
+                    self.stage = AutoupdateStage::NoUpdateAvailable;
+                    log::info!("No update available");
+                }
             }
             Err(ref e) => {
                 // We commonly get errors as the autoupdate code runs when a laptop wakes up
@@ -719,6 +745,7 @@ impl AutoupdateState {
         let was_update_available = match download_ready {
             Ok(DownloadReady::Yes) => {
                 self.clear_old_autoupdate_dirs(&update_id, ctx);
+                self.manual_update_required = false;
                 self.downloaded_update = Some(DownloadedUpdate {
                     version: new_version.clone(),
                     update_id: update_id.clone(),
@@ -736,8 +763,10 @@ impl AutoupdateState {
                     update_id,
                 })
             }
-            Ok(DownloadReady::NeedsAuthorization) => {
+            Ok(DownloadReady::NeedsAuthorization { reason }) => {
                 send_telemetry_from_ctx!(TelemetryEvent::UnableToAutoUpdateToNewVersion, ctx);
+                self.manual_update_required = true;
+                self.last_check_error = Some(reason);
                 self.stage = AutoupdateStage::UnableToUpdateToNewVersion { new_version };
                 Ok(UpdateReady::No)
             }
@@ -783,20 +812,34 @@ impl AutoupdateState {
         ctx: &mut ModelContext<AutoupdateState>,
     ) {
         self.checked_successfully = update_available.is_ok();
-        self.last_check_error = update_available.as_ref().err().map(|error| {
-            format!("Update failed: {error:#}")
-                .chars()
-                .filter(|character| !character.is_control())
-                .take(300)
-                .collect()
-        });
+        if let Err(error) = update_available.as_ref() {
+            let text = if github::is_check_cooldown_error(error) {
+                format!("{error:#}")
+            } else {
+                format!("Update failed: {error:#}")
+            };
+            self.last_check_error = Some(
+                text.chars()
+                    .filter(|character| !character.is_control())
+                    .take(300)
+                    .collect(),
+            );
+        } else if !matches!(
+            self.stage,
+            AutoupdateStage::UnableToUpdateToNewVersion { .. }
+                | AutoupdateStage::UpdateReady { .. }
+        ) {
+            self.last_check_error = None;
+        }
         let announcement = if request_type == RequestType::ManualCheck
             && matches!(
                 self.stage,
                 AutoupdateStage::UnableToUpdateToNewVersion { .. }
             ) {
             Some(AccessibilityContent::new_without_help(
-                "An update is available. Download the release to install it manually.",
+                self.last_check_error.as_deref().unwrap_or(
+                    "An update is available. Download the matching release file to install it manually.",
+                ),
                 GalaxyA11yRole::HelpRole,
             ))
         } else {
@@ -818,15 +861,20 @@ impl AutoupdateState {
     }
 
     fn retained_download_stage(&self) -> AutoupdateStage {
-        if github::is_galaxy_updater() {
-            if let Some(download) = self
-                .downloaded_update
-                .as_ref()
-                .filter(|download| self.dialog_version.as_ref() == Some(&download.version))
-            {
-                return AutoupdateStage::UpdateReady {
-                    new_version: download.version.clone(),
-                    update_id: download.update_id.clone(),
+        if let Some(download) = self
+            .downloaded_update
+            .as_ref()
+            .filter(|download| self.dialog_version.as_ref() == Some(&download.version))
+        {
+            return AutoupdateStage::UpdateReady {
+                new_version: download.version.clone(),
+                update_id: download.update_id.clone(),
+            };
+        }
+        if self.manual_update_required {
+            if let Some(version) = self.dialog_version.clone() {
+                return AutoupdateStage::UnableToUpdateToNewVersion {
+                    new_version: version,
                 };
             }
         }
@@ -883,10 +931,31 @@ impl AutoupdateState {
             Err(error) => {
                 log::warn!("Galaxy update installation failed: {error:#}");
                 self.last_check_error = Some(linux::install_failure_message(&error).to_owned());
-                self.set_autoupdate_stage(
-                    AutoupdateStage::UnableToUpdateToNewVersion { new_version },
-                    ctx,
-                );
+                if linux::staged_package_available() {
+                    if let Some(download) = self.downloaded_update.clone() {
+                        self.set_autoupdate_stage(
+                            AutoupdateStage::UpdateReady {
+                                new_version: download.version,
+                                update_id: download.update_id,
+                            },
+                            ctx,
+                        );
+                        return false;
+                    }
+                    self.set_autoupdate_stage(
+                        AutoupdateStage::UpdateReady {
+                            new_version,
+                            update_id: update_id.to_owned(),
+                        },
+                        ctx,
+                    );
+                } else {
+                    self.manual_update_required = true;
+                    self.set_autoupdate_stage(
+                        AutoupdateStage::UnableToUpdateToNewVersion { new_version },
+                        ctx,
+                    );
+                }
                 false
             }
         }
@@ -982,7 +1051,7 @@ pub enum DownloadReady {
     Yes,
     /// There were insufficient permissions to download the update.
     #[cfg_attr(windows, allow(dead_code))]
-    NeedsAuthorization,
+    NeedsAuthorization { reason: String },
     /// A newer version could not be downloaded.
     No,
 }
@@ -1394,11 +1463,11 @@ pub fn manually_download_new_version(ctx: &mut AppContext) {
 #[allow(unused_variables)]
 fn manually_download_version(channel: &Channel, version: &VersionInfo, ctx: &mut AppContext) {
     if github::is_galaxy_updater() {
-        ctx.open_url(&github::release_page(Some(version)));
-        return;
+        ctx.open_url(&github::manual_download_url(Some(version)));
+    } else {
+        #[cfg(target_os = "macos")]
+        mac::manually_download_version(channel, version, ctx);
     }
-    #[cfg(target_os = "macos")]
-    mac::manually_download_version(channel, version, ctx);
 }
 
 pub(crate) fn check_and_report_update_errors(_ctx: &mut AppContext) {

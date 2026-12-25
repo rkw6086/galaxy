@@ -9012,7 +9012,7 @@ impl Workspace {
                         .into_item(),
                     ),
                     AutoupdateStage::UnableToUpdateToNewVersion { .. } => menu_items.push(
-                        MenuItemFields::new("Update Galaxy manually")
+                        MenuItemFields::new("Download update")
                             .with_on_select_action(WorkspaceAction::DownloadNewVersion)
                             .into_item(),
                     ),
@@ -11242,7 +11242,7 @@ impl Workspace {
                     ) =>
                 {
                     items.push(
-                        MenuItemFields::new("Update Galaxy manually")
+                        MenuItemFields::new("Download update")
                             .with_on_select_action(WorkspaceAction::DownloadNewVersion)
                             .with_override_text_color(appearance.theme().ansi_fg_red())
                             .into_item(),
@@ -14023,7 +14023,7 @@ impl Workspace {
     pub fn open_autoupdate_failure_link(&mut self, ctx: &mut ViewContext<Self>) {
         if crate::autoupdate::github::is_galaxy_updater() {
             let stage = autoupdate::get_update_state(ctx);
-            ctx.open_url(&crate::autoupdate::github::release_page(
+            ctx.open_url(&crate::autoupdate::github::manual_download_url(
                 stage.available_new_version(),
             ));
             return;
@@ -24056,18 +24056,22 @@ impl Workspace {
         })
     }
 
+    fn update_dialog_covers_autoupdate_banner(&self, app: &AppContext) -> bool {
+        self.update_dialog.is_some() || AutoupdateState::as_ref(app).has_pending_dialog()
+    }
+
     fn render_autoupdate_banner_element(&self, app: &AppContext) -> Option<WorkspaceBannerFields> {
         if FeatureFlag::Autoupdate.is_enabled() {
             match autoupdate::get_update_state(app) {
                 AutoupdateStage::UnableToUpdateToNewVersion { new_version }
-                    if !self.autoupdate_unable_to_update_banner_dismissed =>
+                    if !self.autoupdate_unable_to_update_banner_dismissed
+                        && !self.update_dialog_covers_autoupdate_banner(app) =>
                 {
                     let description =
                         if is_incoming_version_past_current(new_version.soft_cutoff.as_deref()) {
                             VERSION_DEPRECATION_WITHOUT_PERMISSIONS_BANNER_TEXT.to_owned()
                         } else {
-                            "A new version is available but Galaxy is unable to perform the update."
-                                .to_owned()
+                            AutoupdateState::as_ref(app).status_message()
                         };
 
                     Some(WorkspaceBannerFields {
@@ -24077,7 +24081,7 @@ impl Workspace {
                         description,
                         secondary_button: None,
                         button: Some(WorkspaceBannerButtonDetails {
-                            text: "Update Galaxy manually".to_string(),
+                            text: "Download update".to_string(),
                             action: WorkspaceAction::DownloadNewVersion,
                             variant: BannerButtonVariant::Outlined,
                             icon: None,
@@ -24086,13 +24090,14 @@ impl Workspace {
                     })
                 }
                 AutoupdateStage::UnableToLaunchNewVersion { new_version }
-                    if !self.autoupdate_unable_to_launch_new_version =>
+                    if !self.autoupdate_unable_to_launch_new_version
+                        && !self.update_dialog_covers_autoupdate_banner(app) =>
                 {
                     let description =
                         if is_incoming_version_past_current(new_version.soft_cutoff.as_deref()) {
                             VERSION_DEPRECATION_WITHOUT_PERMISSIONS_BANNER_TEXT.to_owned()
                         } else {
-                            "Galaxy was unable to launch the new installed version.".to_owned()
+                            AutoupdateState::as_ref(app).status_message()
                         };
 
                     Some(WorkspaceBannerFields {
@@ -24102,7 +24107,7 @@ impl Workspace {
                         description,
                         secondary_button: None,
                         button: Some(WorkspaceBannerButtonDetails {
-                            text: "Update Galaxy manually".to_string(),
+                            text: "Download update".to_string(),
                             action: WorkspaceAction::DownloadNewVersion,
                             variant: BannerButtonVariant::Outlined,
                             icon: None,
