@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { render, Text, Box } from "ink";
 import Spinner from "ink-spinner";
-import { spawn, execSync } from "child_process";
+import { spawn, execSync, spawnSync } from "child_process";
 import { statSync, readFileSync } from "fs";
 import { createHash } from "crypto";
 import path from "path";
@@ -40,6 +40,49 @@ interface Step {
 }
 
 const MAX_LOG_LINES = 15;
+
+function codesignVerify(appPath: string): boolean {
+  const result = spawnSync(
+    "/usr/bin/codesign",
+    ["--verify", "--deep", "--strict", "--verbose=2", appPath],
+    { encoding: "utf8" }
+  );
+  return result.status === 0;
+}
+
+function isDeveloperIdSigned(appPath: string): boolean {
+  const result = spawnSync("/usr/bin/codesign", ["-dv", "--verbose=2", appPath], {
+    encoding: "utf8",
+  });
+  const info = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  return /^Authority=Developer ID Application:/m.test(info);
+}
+
+async function preserveOrAdhocSign(
+  appPath: string,
+  onLog: (line: string) => void
+): Promise<void> {
+  if (codesignVerify(appPath)) {
+    if (isDeveloperIdSigned(appPath)) {
+      onLog("Keeping the existing Developer ID signature.");
+    } else {
+      onLog("Keeping the existing valid code signature.");
+    }
+    return;
+  }
+
+  onLog(
+    "WARNING: This copy of Galaxy has no valid code signature. Applying an ad-hoc signature."
+  );
+  onLog(
+    "WARNING: macOS permissions such as Screen Recording and Accessibility will need to be granted again after each such install."
+  );
+  await runCommandStreaming(
+    `/usr/bin/codesign --force --deep --sign - "${appPath}"`,
+    WORKSPACE_ROOT,
+    onLog
+  );
+}
 
 function runCommandStreaming(
   cmd: string,
@@ -320,11 +363,7 @@ function App() {
         // executable instead of resolving them from the build machine's checkout at runtime.
         const zipPath = path.join(path.dirname(appPath), "Galaxy.zip");
 
-        await runCommandStreaming(
-          `/usr/bin/codesign --force --deep --sign - "${appPath}"`,
-          WORKSPACE_ROOT,
-          (line) => appendLog(3, line)
-        );
+        await preserveOrAdhocSign(appPath, (line) => appendLog(3, line));
         await runCommandStreaming(
           `/usr/bin/codesign --verify --deep --strict --verbose=2 "${appPath}"`,
           WORKSPACE_ROOT,
