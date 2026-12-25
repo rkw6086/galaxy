@@ -1015,6 +1015,9 @@ pub enum OpenAIProviderKind {
     LiteLLM,
     /// The ChatGPT subscription backend, authenticated with ChatGPT OAuth.
     ChatGPTSubscription,
+    /// The xAI SuperGrok subscription backend, authenticated with device OAuth.
+    #[serde(rename = "supergrok")]
+    SuperGrok,
     /// Anthropic's native Messages API.
     Anthropic,
     /// Google's Gemini API.

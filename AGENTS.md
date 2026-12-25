@@ -176,7 +176,7 @@ ACP: controller.rs → ResponseStream → acp_output_stream (session-owned lifec
 - `external_config.rs` — Fallback config from Claude Code/OpenCode settings
 
 **OpenAI-compatible providers**:
-- Direct turns use one-call runtimes from `galaxy_agent_rig` selected in `app/src/ai/runtime/rig.rs` for OpenAI/LiteLLM, ChatGPT subscription, Anthropic, Gemini, and Vertex AI
+- Direct turns use one-call runtimes from `galaxy_agent_rig` selected in `app/src/ai/runtime/rig.rs` for OpenAI/LiteLLM, ChatGPT subscription, SuperGrok subscription, Anthropic, Gemini, and Vertex AI
 - `app/src/ai/openai/request_translator.rs` sanitizes provider-neutral history for OpenAI-compatible APIs
 - `app/src/ai/openai/client.rs`, `convert.rs`, and `response_translator.rs` remain compatibility/background transport helpers, not lifecycle owners
 

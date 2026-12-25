@@ -23,4 +23,4 @@ uuid.workspace = true
 [dev-dependencies]
 aws-smithy-http-client.workspace = true
 rig-core = { workspace = true, features = ["test-utils"] }
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "net", "io-util", "time"] }

@@ -252,6 +252,7 @@ pub enum SettingsSection {
     ProviderOpenAI,
     ProviderLiteLLM,
     ProviderChatGPTSubscription,
+    ProviderSuperGrok,
     ProviderAnthropic,
     ProviderBedrock,
     ProviderACP,
@@ -285,6 +286,7 @@ impl Display for SettingsSection {
             SettingsSection::ProviderOpenAI => write!(f, "OpenAI"),
             SettingsSection::ProviderLiteLLM => write!(f, "LiteLLM"),
             SettingsSection::ProviderChatGPTSubscription => write!(f, "ChatGPT Subscription"),
+            SettingsSection::ProviderSuperGrok => write!(f, "SuperGrok Subscription"),
             SettingsSection::ProviderAnthropic => write!(f, "Anthropic / Claude subscription"),
             SettingsSection::ProviderBedrock => write!(f, "Bedrock"),
             SettingsSection::ProviderACP => write!(f, "ACP"),
@@ -322,6 +324,7 @@ impl SettingsSection {
             Self::ProviderOpenAI
                 | Self::ProviderLiteLLM
                 | Self::ProviderChatGPTSubscription
+                | Self::ProviderSuperGrok
                 | Self::ProviderAnthropic
                 | Self::ProviderBedrock
                 | Self::ProviderACP
@@ -340,6 +343,7 @@ impl SettingsSection {
                 | Self::ProviderOpenAI
                 | Self::ProviderLiteLLM
                 | Self::ProviderChatGPTSubscription
+                | Self::ProviderSuperGrok
                 | Self::ProviderAnthropic
                 | Self::ProviderBedrock
                 | Self::ProviderACP
@@ -382,6 +386,7 @@ impl SettingsSection {
             Self::ProviderOpenAI,
             Self::ProviderLiteLLM,
             Self::ProviderChatGPTSubscription,
+            Self::ProviderSuperGrok,
             Self::ProviderAnthropic,
             Self::ProviderBedrock,
             Self::ProviderACP,
@@ -420,6 +425,7 @@ impl FromStr for SettingsSection {
             "OpenAI / LiteLLM" | "LiteLLM" => Ok(Self::ProviderLiteLLM),
             "OpenAI" => Ok(Self::ProviderOpenAI),
             "ChatGPT Subscription" | "ChatGPTSubscription" => Ok(Self::ProviderChatGPTSubscription),
+            "SuperGrok Subscription" | "SuperGrok" | "xAI SuperGrok" => Ok(Self::ProviderSuperGrok),
             "Anthropic" | "Claude Subscription" | "Anthropic / Claude subscription" => {
                 Ok(Self::ProviderAnthropic)
             }

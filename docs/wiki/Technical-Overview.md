@@ -40,7 +40,7 @@ Provider selection can choose transport and request details, but must not choose
 
 The coordinator validates model events, projects output into the terminal/chat UI, and commits action lifecycle events. Actions and callbacks are correlated with their owning conversation, run, epoch, and call. Stale or duplicate callbacks must not advance a replacement run. Tool-result lookup is conversation-scoped rather than a global search by action ID.
 
-OpenAI/LiteLLM, ChatGPT subscription, native Anthropic, Gemini, and Vertex AI use one-turn runtimes selected through the Rig integration. Bedrock uses the native AWS `ConverseStream` runtime. Compatibility/background transport helpers remain in the source and should not be mistaken for owners of the main conversation lifecycle.
+OpenAI/LiteLLM, ChatGPT subscription, SuperGrok subscription, native Anthropic, Gemini, and Vertex AI use one-turn runtimes selected through the Rig integration. Bedrock uses the native AWS `ConverseStream` runtime. Compatibility/background transport helpers remain in the source and should not be mistaken for owners of the main conversation lifecycle.
 
 ## ACP agents
 

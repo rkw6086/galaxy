@@ -408,6 +408,17 @@ fn native_provider_settings_roundtrip_with_vertex_configuration() {
     }))
     .expect("Native OpenAI provider settings should deserialize");
     assert_eq!(native_openai.kind, OpenAIProviderKind::OpenAI);
+
+    let supergrok: OpenAIProviderConfig = serde_json::from_value(serde_json::json!({
+        "kind": "supergrok",
+        "enabled": true,
+        "name": "SuperGrok",
+        "base_url": "",
+        "models": []
+    }))
+    .expect("SuperGrok provider settings should deserialize");
+    assert_eq!(supergrok.kind, OpenAIProviderKind::SuperGrok);
+    assert!(supergrok.api_key.is_none());
     let debug_output = format!("{native_openai:?}");
     assert!(!debug_output.contains("sk-test"));
     assert!(debug_output.contains("api_key_configured: true"));
