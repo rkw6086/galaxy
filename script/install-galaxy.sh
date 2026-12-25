@@ -38,6 +38,16 @@ is_developer_id_signed() {
     printf '%s\n' "$signature_info" | grep -q '^Authority=Developer ID Application:'
 }
 
+# Warn whenever the installed identity is not Developer ID. Ad-hoc and other per-build
+# signatures change the code requirement macOS stores for Screen Recording and Accessibility.
+warn_unless_developer_id() {
+    local app_path="$1"
+    if is_developer_id_signed "$app_path"; then
+        return 0
+    fi
+    warn "This copy of Galaxy is not Developer ID signed. macOS permissions such as Screen Recording and Accessibility will need to be granted again after each such install."
+}
+
 # Keep a valid Developer ID signature. Only ad-hoc sign when the app has no valid signature.
 # Replacing a Developer ID identity with an ad-hoc signature changes the code requirement that
 # macOS stores for Screen Recording and Accessibility, so those permissions stop applying.
@@ -47,21 +57,21 @@ preserve_or_adhoc_sign() {
     if /usr/bin/codesign --verify --deep --strict --verbose=2 "$app_path"; then
         if is_developer_id_signed "$app_path"; then
             info "Keeping the existing Developer ID signature."
-            return 0
+        else
+            info "Keeping the existing valid code signature."
         fi
-        info "Keeping the existing valid code signature."
-        return 0
+    else
+        info "This copy of Galaxy has no valid code signature. Applying an ad-hoc signature."
+
+        # Remove archive leftovers that cause "unsealed contents" errors during signing.
+        rm -rf "$(dirname "$app_path")/__MACOSX"
+        find "$app_path" -name '.DS_Store' -delete 2>/dev/null || true
+        find "$app_path" -name '._*' -delete 2>/dev/null || true
+
+        /usr/bin/codesign --force --deep --sign - "$app_path" || fail "Code signing failed."
     fi
 
-    warn "This copy of Galaxy has no valid code signature. Applying an ad-hoc signature."
-    warn "macOS permissions such as Screen Recording and Accessibility will need to be granted again after each such install."
-
-    # Remove archive leftovers that cause "unsealed contents" errors during signing.
-    rm -rf "$(dirname "$app_path")/__MACOSX"
-    find "$app_path" -name '.DS_Store' -delete 2>/dev/null || true
-    find "$app_path" -name '._*' -delete 2>/dev/null || true
-
-    /usr/bin/codesign --force --deep --sign - "$app_path" || fail "Code signing failed."
+    warn_unless_developer_id "$app_path"
 }
 
 if [[ "$(uname -s)" != "Darwin" ]]; then

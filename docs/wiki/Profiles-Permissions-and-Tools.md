@@ -19,11 +19,15 @@ Galaxy Decides currently uses a model for actions requiring risk assessment. It 
 
 ## Computer control on macOS
 
-The first time you approve computer control, Galaxy asks macOS for permission to capture the screen and send mouse and keyboard input. In **System Settings → Privacy & Security**, enable the installed Galaxy app under **Screen & System Audio Recording** (called **Screen Recording** on older versions) and **Accessibility**. Reopen Galaxy if macOS requests it, then retry the action in the conversation.
+The first time you approve computer control, Galaxy asks macOS for permission to capture the screen and send mouse and keyboard input. If computer use reports a missing permission:
 
-If System Settings already shows Galaxy enabled but computer use still reports a missing permission, an entry left by an older copy of Galaxy can look enabled while macOS does not apply it to the current build. Quit and reopen cannot fix that mismatch. Use **Reset Galaxy permission** on the failed computer-use action to remove only Galaxy's own entry for the missing permission, then grant it again when macOS asks. Galaxy never resets those entries unless you choose that action, because a denial may be deliberate.
+1. In **System Settings → Privacy & Security**, enable the installed Galaxy app under **Screen & System Audio Recording** (called **Screen Recording** on older versions) and **Accessibility**.
+2. If you just enabled a permission, quit and reopen Galaxy, then retry the action in the conversation. macOS can keep reporting Screen Recording as missing to the running process until Galaxy is relaunched.
+3. Only if the permission is still reported missing after reopening, an entry left by an older copy of Galaxy may look enabled while macOS does not apply it to the current build. Use **Reset Galaxy permission** on the failed computer-use action to remove only Galaxy's own entry for the missing permission. Enable Galaxy when macOS asks, then quit and reopen Galaxy before retrying.
 
-Install a Developer ID signed build when one is available. Replacing that signature with an ad-hoc signature makes macOS treat each install as a different app, so Screen Recording and Accessibility have to be granted again.
+Galaxy never resets those entries unless you choose that action, because a denial may be deliberate.
+
+Install a Developer ID signed build when one is available. An ad-hoc or other non-Developer ID signature makes macOS treat each install as a different app, so Screen Recording and Accessibility have to be granted again.
 
 ## Model and provider restrictions
 

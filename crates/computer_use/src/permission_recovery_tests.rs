@@ -1,59 +1,80 @@
 use super::{
     ComputerUsePermission, MissingComputerUsePermissions, PERMISSION_ERROR_PREFIX, TCCUTIL_PATH,
-    is_permission_error_message, permission_error_message, tccutil_reset_argv, validated_bundle_id,
+    is_permission_error_message, permission_error_message, reset_success_message,
+    tccutil_reset_argv, validated_bundle_id,
 };
+
+fn assert_recovery_order(message: &str) {
+    let settings = message
+        .find("Enable Galaxy for")
+        .expect("error should tell the user to enable Galaxy in System Settings");
+    let reopen = message
+        .find("quit and reopen Galaxy")
+        .expect("error should tell the user to quit and reopen after enabling");
+    let reset = message
+        .rfind("Reset Galaxy permission")
+        .expect("error should mention Reset Galaxy permission only after reopening");
+    assert!(
+        settings < reopen && reopen < reset,
+        "recovery steps must be enable, then reopen, then reset: {message}"
+    );
+}
 
 #[test]
 fn permission_error_names_the_missing_screen_recording_permission() {
-    let message = permission_error_message(
-        MissingComputerUsePermissions {
-            screen_recording: true,
-            accessibility: false,
-        },
-        Some("com.galaxy.GalaxyOss"),
-    );
+    let message = permission_error_message(MissingComputerUsePermissions {
+        screen_recording: true,
+        accessibility: false,
+    });
 
     assert!(message.starts_with(PERMISSION_ERROR_PREFIX));
     assert!(message.contains("Screen & System Audio Recording"));
     assert!(!message.contains("Accessibility permission"));
+    assert!(message.contains("System Settings > Privacy & Security"));
     assert!(message.contains("look enabled"));
-    assert!(message.contains("Quit and reopen cannot fix"));
     assert!(message.contains("Stop and report this to the user"));
     assert!(message.contains("Do not retry computer use in a loop"));
-    assert!(message.contains("Reset Galaxy permission"));
-    assert!(message.contains("ScreenCapture"));
-    assert!(message.contains("com.galaxy.GalaxyOss"));
+    assert!(message.contains("Do not reset permissions yourself"));
+    assert!(!message.contains("tccutil"));
+    assert!(!message.contains("/usr/bin/tccutil"));
+    assert_recovery_order(&message);
     assert!(is_permission_error_message(&message));
 }
 
 #[test]
 fn permission_error_names_the_missing_accessibility_permission() {
-    let message = permission_error_message(
-        MissingComputerUsePermissions {
-            screen_recording: false,
-            accessibility: true,
-        },
-        Some("com.galaxy.GalaxyOss"),
-    );
+    let message = permission_error_message(MissingComputerUsePermissions {
+        screen_recording: false,
+        accessibility: true,
+    });
 
     assert!(message.contains("Accessibility"));
-    assert!(!message.contains("ScreenCapture"));
-    assert!(message.contains("tccutil"));
+    assert!(!message.contains("tccutil"));
+    assert_recovery_order(&message);
 }
 
 #[test]
 fn permission_error_names_both_missing_permissions() {
-    let message = permission_error_message(
-        MissingComputerUsePermissions {
-            screen_recording: true,
-            accessibility: true,
-        },
-        None,
-    );
+    let message = permission_error_message(MissingComputerUsePermissions {
+        screen_recording: true,
+        accessibility: true,
+    });
 
     assert!(message.contains("both Accessibility and Screen & System Audio Recording"));
-    assert!(message.contains("ScreenCapture and Accessibility"));
-    assert!(message.contains("the running app"));
+    assert!(!message.contains("tccutil"));
+    assert_recovery_order(&message);
+}
+
+#[test]
+fn reset_success_toast_asks_to_enable_then_reopen() {
+    let message = reset_success_message(MissingComputerUsePermissions {
+        screen_recording: true,
+        accessibility: false,
+    });
+
+    assert!(message.contains("Screen & System Audio Recording"));
+    assert!(message.contains("Enable Galaxy when macOS asks"));
+    assert!(message.contains("quit and reopen Galaxy before retrying"));
 }
 
 #[test]

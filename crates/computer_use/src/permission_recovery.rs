@@ -84,31 +84,33 @@ impl MissingComputerUsePermissions {
 
 /// Builds the user- and model-facing error for missing computer-use permissions.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn permission_error_message(
-    missing: MissingComputerUsePermissions,
-    bundle_id: Option<&str>,
-) -> String {
+pub fn permission_error_message(missing: MissingComputerUsePermissions) -> String {
     let settings = missing.settings_list();
-    let reset_target = match bundle_id.and_then(|id| validated_bundle_id(id).ok()) {
-        Some(bundle_id) => format!("Galaxy's own privacy entries for bundle id {bundle_id}"),
-        None => "Galaxy's own privacy entries for the running app".to_string(),
-    };
-    let services = missing
+    format!(
+        "{PERMISSION_ERROR_PREFIX} {settings} permission.\n\n\
+         Stop and report this to the user. Do not retry computer use in a loop. Do not reset \
+         permissions yourself; resetting must stay a user action.\n\n\
+         Next steps:\n\
+         1. Enable Galaxy for {settings} in System Settings > Privacy & Security.\n\
+         2. If the permission was just enabled, quit and reopen Galaxy, then retry.\n\
+         3. Only if the permission is still reported missing after reopening, an entry left by \
+         an older copy of Galaxy may still look enabled in System Settings while macOS does not \
+         apply it to this build. In that case, use Reset Galaxy permission on this error."
+    )
+}
+
+/// User-facing toast after a successful explicit permission reset.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn reset_success_message(missing: MissingComputerUsePermissions) -> String {
+    let names = missing
         .permissions()
         .into_iter()
-        .map(ComputerUsePermission::tcc_service)
+        .map(ComputerUsePermission::settings_name)
         .collect::<Vec<_>>()
         .join(" and ");
     format!(
-        "{PERMISSION_ERROR_PREFIX} {settings} permission. An entry left by an older copy of \
-         Galaxy can still look enabled in System Settings while macOS does not apply it to this \
-         build. Quit and reopen cannot fix that mismatch.\n\n\
-         Stop and report this to the user. Do not retry computer use in a loop.\n\n\
-         Next step: use Reset Galaxy permission on this error to remove only {reset_target} for \
-         the missing permission(s) ({services}) and let macOS ask again. Then grant the \
-         permission if prompted and retry. If that control is unavailable, reset only those \
-         services for this app's bundle identifier with /usr/bin/tccutil, then enable Galaxy in \
-         System Settings > Privacy & Security."
+        "Reset Galaxy's {names} permission. Enable Galaxy when macOS asks, then quit and reopen \
+         Galaxy before retrying."
     )
 }
 

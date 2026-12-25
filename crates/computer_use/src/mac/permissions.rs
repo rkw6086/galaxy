@@ -41,10 +41,7 @@ pub(super) fn check_access(sends_input: bool) -> Result<(), String> {
 
 fn require_grants(missing: MissingComputerUsePermissions) -> Result<(), String> {
     if missing.any() {
-        Err(permission_error_message(
-            missing,
-            current_bundle_id().ok().as_deref(),
-        ))
+        Err(permission_error_message(missing))
     } else {
         Ok(())
     }
@@ -118,13 +115,5 @@ pub fn reset_own_computer_use_permissions() -> Result<String, String> {
         let _ = CGRequestPostEventAccess();
     }
 
-    let names = missing
-        .permissions()
-        .into_iter()
-        .map(|permission| permission.settings_name())
-        .collect::<Vec<_>>()
-        .join(" and ");
-    Ok(format!(
-        "Reset Galaxy's {names} permission. Grant it if macOS asks, then retry computer use."
-    ))
+    Ok(crate::permission_recovery::reset_success_message(missing))
 }

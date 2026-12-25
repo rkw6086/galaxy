@@ -68,20 +68,20 @@ async function preserveOrAdhocSign(
     } else {
       onLog("Keeping the existing valid code signature.");
     }
-    return;
+  } else {
+    onLog("This copy of Galaxy has no valid code signature. Applying an ad-hoc signature.");
+    await runCommandStreaming(
+      `/usr/bin/codesign --force --deep --sign - "${appPath}"`,
+      WORKSPACE_ROOT,
+      onLog
+    );
   }
 
-  onLog(
-    "WARNING: This copy of Galaxy has no valid code signature. Applying an ad-hoc signature."
-  );
-  onLog(
-    "WARNING: macOS permissions such as Screen Recording and Accessibility will need to be granted again after each such install."
-  );
-  await runCommandStreaming(
-    `/usr/bin/codesign --force --deep --sign - "${appPath}"`,
-    WORKSPACE_ROOT,
-    onLog
-  );
+  if (!isDeveloperIdSigned(appPath)) {
+    onLog(
+      "WARNING: This copy of Galaxy is not Developer ID signed. macOS permissions such as Screen Recording and Accessibility will need to be granted again after each such install."
+    );
+  }
 }
 
 function runCommandStreaming(
