@@ -1190,6 +1190,9 @@ pub struct AIBlock {
     /// Per-action button components for "View screenshot" buttons on UseComputer actions.
     view_screenshot_buttons: HashMap<AIAgentActionId, ui_components::button::Button>,
 
+    /// Per-action button components for resetting stale macOS computer-use permissions.
+    reset_computer_use_permission_buttons: HashMap<AIAgentActionId, ui_components::button::Button>,
+
     /// Stores the last command that was right-clicked by a child component.
     /// When set, CopyCommand will copy this specific command instead of all commands.
     last_right_clicked_command: Option<String>,
@@ -1708,6 +1711,7 @@ impl AIBlock {
             disable_rule_suggestions_button,
             rewind_button,
             view_screenshot_buttons: Default::default(),
+            reset_computer_use_permission_buttons: Default::default(),
             last_right_clicked_command: None,
             agent_view_controller,
             ambient_agent_view_model,
@@ -2282,6 +2286,14 @@ impl AIBlock {
             // Ensure a button component exists for UseComputer actions.
             if matches!(&action.action, AIAgentActionType::UseComputer(_)) {
                 self.view_screenshot_buttons
+                    .entry(action.id.clone())
+                    .or_default();
+            }
+            if matches!(
+                &action.action,
+                AIAgentActionType::UseComputer(_) | AIAgentActionType::RequestComputerUse(_)
+            ) {
+                self.reset_computer_use_permission_buttons
                     .entry(action.id.clone())
                     .or_default();
             }
@@ -6716,6 +6728,8 @@ pub enum AIBlockAction {
     ViewScreenshot {
         action_id: AIAgentActionId,
     },
+    /// Reset Galaxy's own missing macOS computer-use privacy entries after an explicit click.
+    ResetComputerUsePermissions,
     /// Open the lightbox for an image attached to an already-submitted user query
     /// rendered inside this AI block.
     OpenSubmittedAttachmentLightbox {
@@ -7336,6 +7350,16 @@ impl TypedActionView for AIBlock {
             }
             AIBlockAction::OpenCommentInGitHub { url } => {
                 ctx.open_url(url);
+            }
+            AIBlockAction::ResetComputerUsePermissions => {
+                let window_id = ctx.window_id();
+                let toast = match computer_use::reset_own_computer_use_permissions() {
+                    Ok(message) => DismissibleToast::success(message),
+                    Err(error) => DismissibleToast::error(error),
+                };
+                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                    toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+                });
             }
             AIBlockAction::ViewScreenshot { action_id } => {
                 // Collect all UseComputer action IDs across the entire conversation

@@ -1096,6 +1096,7 @@ impl View for AIBlock {
                 state_handles: &self.state_handles,
                 action_buttons: &self.action_buttons,
                 view_screenshot_buttons: &self.view_screenshot_buttons,
+                reset_computer_use_permission_buttons: &self.reset_computer_use_permission_buttons,
                 action_model: &self.action_model,
                 active_session: &self.active_session,
                 editor_views: &self.code_editor_views,

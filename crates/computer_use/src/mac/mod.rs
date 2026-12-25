@@ -11,11 +11,13 @@ mod window;
 use async_trait::async_trait;
 use galaxyui_core::r#async::Timer;
 use pathfinder_geometry::vector::Vector2I;
+pub(crate) use permissions::{
+    request_control_access, request_screen_capture_access, reset_own_computer_use_permissions,
+};
 use post::PostTarget;
 use util::{display_scale_factor_for_window, main_display_scale_factor};
 
 use crate::{Action, ActionResult, Options, Target, TargetedAction};
-pub(crate) use permissions::{request_control_access, request_screen_capture_access};
 
 pub fn is_supported_on_current_platform() -> bool {
     true

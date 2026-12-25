@@ -4,6 +4,7 @@
 #[cfg(not(noop))]
 mod imp;
 mod noop;
+mod permission_recovery;
 #[cfg(any(macos, linux, windows))]
 mod screenshot_utils;
 
@@ -16,6 +17,9 @@ use async_trait::async_trait;
 #[cfg(noop)]
 use noop as imp;
 pub use pathfinder_geometry::vector::Vector2I;
+pub use permission_recovery::{
+    ComputerUsePermission, MissingComputerUsePermissions, is_permission_error_message,
+};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSecondsWithFrac, serde_as};
 
@@ -67,6 +71,19 @@ pub fn request_control_access() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Resets only this app's missing macOS computer-use privacy entries and asks again.
+///
+/// Call this only from an explicit user action. A denial may be deliberate, so computer use
+/// never resets permissions automatically.
+pub fn reset_own_computer_use_permissions() -> Result<String, String> {
+    #[cfg(macos)]
+    if !cfg!(feature = "test-util") {
+        return imp::reset_own_computer_use_permissions();
+    }
+
+    Err("Resetting computer-use permissions is only supported on macOS.".to_string())
 }
 
 /// Returns whether background, per-window control (driving a specific window without raising it

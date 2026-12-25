@@ -30,6 +30,50 @@ run_install_command() {
     fi
 }
 
+# Returns 0 when codesign reports a Developer ID Application authority.
+is_developer_id_signed() {
+    local app_path="$1"
+    local signature_info
+    signature_info=$(/usr/bin/codesign -dv --verbose=2 "$app_path" 2>&1) || return 1
+    printf '%s\n' "$signature_info" | grep -q '^Authority=Developer ID Application:'
+}
+
+# Warn whenever the installed identity is not Developer ID. Ad-hoc and other per-build
+# signatures change the code requirement macOS stores for Screen Recording and Accessibility.
+warn_unless_developer_id() {
+    local app_path="$1"
+    if is_developer_id_signed "$app_path"; then
+        return 0
+    fi
+    warn "This copy of Galaxy is not Developer ID signed. macOS permissions such as Screen Recording and Accessibility will need to be granted again after each such install."
+}
+
+# Keep a valid Developer ID signature. Only ad-hoc sign when the app has no valid signature.
+# Replacing a Developer ID identity with an ad-hoc signature changes the code requirement that
+# macOS stores for Screen Recording and Accessibility, so those permissions stop applying.
+preserve_or_adhoc_sign() {
+    local app_path="$1"
+
+    if /usr/bin/codesign --verify --deep --strict --verbose=2 "$app_path"; then
+        if is_developer_id_signed "$app_path"; then
+            info "Keeping the existing Developer ID signature."
+        else
+            info "Keeping the existing valid code signature."
+        fi
+    else
+        info "This copy of Galaxy has no valid code signature. Applying an ad-hoc signature."
+
+        # Remove archive leftovers that cause "unsealed contents" errors during signing.
+        rm -rf "$(dirname "$app_path")/__MACOSX"
+        find "$app_path" -name '.DS_Store' -delete 2>/dev/null || true
+        find "$app_path" -name '._*' -delete 2>/dev/null || true
+
+        /usr/bin/codesign --force --deep --sign - "$app_path" || fail "Code signing failed."
+    fi
+
+    warn_unless_developer_id "$app_path"
+}
+
 if [[ "$(uname -s)" != "Darwin" ]]; then
     fail "This installer only supports macOS."
 fi
@@ -45,21 +89,15 @@ curl -fSL -o "$TMP_DIR/Galaxy.zip" "$DOWNLOAD_URL" || fail "Failed to download G
 info "Extracting Galaxy.app..."
 unzip -q "$TMP_DIR/Galaxy.zip" -d "$TMP_DIR" || fail "Failed to extract Galaxy.zip"
 
-# Remove macOS zip artifacts that cause "unsealed contents" errors during signing
-rm -rf "$TMP_DIR/__MACOSX"
-find "$TMP_DIR/$APP_NAME" -name '.DS_Store' -delete 2>/dev/null || true
-find "$TMP_DIR/$APP_NAME" -name '._*' -delete 2>/dev/null || true
-
 if [[ ! -d "$TMP_DIR/$APP_NAME" ]]; then
     fail "$APP_NAME not found after extraction."
 fi
 
-# ---------- 3. Clear quarantine & ad-hoc sign ----------
+# ---------- 3. Clear quarantine & preserve or apply a signature ----------
 info "Clearing quarantine attributes..."
 /usr/bin/xattr -cr "$TMP_DIR/$APP_NAME" || fail "Failed to clear quarantine attributes."
 
-info "Applying an ad-hoc code signature..."
-/usr/bin/codesign --force --deep --sign - "$TMP_DIR/$APP_NAME" || fail "Code signing failed."
+preserve_or_adhoc_sign "$TMP_DIR/$APP_NAME"
 
 info "Verifying the code signature..."
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$TMP_DIR/$APP_NAME" ||
@@ -67,7 +105,9 @@ info "Verifying the code signature..."
 
 # ---------- 4. Kill, remove, install, launch ----------
 info "Stopping any running Galaxy processes..."
-pkill -x "$PROCESS_NAME" 2>/dev/null && sleep 1 || true
+if pkill -x "$PROCESS_NAME" 2>/dev/null; then
+    sleep 1
+fi
 pkill -9 -x "$PROCESS_NAME" 2>/dev/null || true
 
 INSTALLED_APP="$INSTALL_DIR/$APP_NAME"

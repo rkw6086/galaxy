@@ -34,7 +34,10 @@ pub fn to_cgpoint(target: Vector2I) -> CGPoint {
 /// Converts CGEvent point coordinates to physical coordinates.
 pub fn from_cgpoint(point: CGPoint) -> Vector2I {
     let scale = main_display_scale_factor();
-    Vector2I::new((point.x * scale) as i32, (point.y * scale) as i32)
+    Vector2I::new(
+        (point.x * scale).round() as i32,
+        (point.y * scale).round() as i32,
+    )
 }
 
 /// Manages mouse state and posts mouse events to the system.
