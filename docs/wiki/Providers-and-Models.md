@@ -8,7 +8,7 @@ On a fresh desktop install, choose **Next** on the Galaxy title screen to open t
 
 The soundtrack continues through the lessons and fades out when you open the workspace. Choose **Mute music** or **Play music** in the guide to change it.
 
-Open **Settings → Providers**, choose the provider type, enter its connection details, and use the connection test/model-discovery step. Review the discovered models, enable the ones you want, then save the connection. A useful connection name identifies the destination, such as `Work LiteLLM` or `Local server`.
+Open **Settings → Providers**. The page lists one panel per connection, plus a panel for each provider type that is not connected yet. Choose **Add provider**, or expand a **Not connected** panel and choose **Connect**. Enter the connection details, use the connection test/model-discovery step, review the discovered models, enable the ones you want, then save. Saving a new connection still requires at least one enabled model. Expand a connected panel to sign in, reconnect, refresh models, edit, or delete that connection. Each model has its own on/off switch, and **Toggle all** turns every model from that connection on or off together. If only some models are on, the control reads **Some models on**. Turning every model off after a connection is saved is allowed. If the selected or default model is turned off, Galaxy uses another enabled model when one is available, or the no-provider fallback if none remain. Older settings names such as **AWS Bedrock**, **OpenAI / LiteLLM**, **Models**, and **Agent runtimes** open this same page. A useful connection name identifies the destination, such as `Work LiteLLM` or `Local server`.
 
 | Connection | What Galaxy needs | Execution ownership |
 | --- | --- | --- |

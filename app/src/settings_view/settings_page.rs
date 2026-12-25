@@ -154,6 +154,7 @@ impl SettingsPage {
         appearance: &Appearance,
         match_data: MatchData,
         clicked: bool,
+        label: &str,
     ) -> Hoverable {
         appearance
             .ui_builder()
@@ -165,7 +166,7 @@ impl SettingsPage {
                 },
                 self.button_state_handle.clone(),
             )
-            .with_text_label(self.section.to_string() + &match_data.to_string())
+            .with_text_label(label.to_string() + &match_data.to_string())
             .with_style(
                 UiComponentStyles::default()
                     .set_border_width(0.)

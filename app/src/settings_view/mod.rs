@@ -86,6 +86,7 @@ mod platform;
 mod platform_page;
 mod privacy;
 mod privacy_page;
+mod provider_model_toggles;
 mod provider_setup_view;
 mod scripting_page;
 mod settings_file_footer;
@@ -248,7 +249,10 @@ pub enum SettingsSection {
     Knowledge,
     ThirdPartyCLIAgents,
     Models,
-    // ── Providers umbrella subpages ──
+    /// Unified providers and models page.
+    Providers,
+    // ── Legacy provider section aliases. These still parse from saved names
+    // and deep links, but they open the unified Providers page. ──
     ProviderOpenAI,
     ProviderLiteLLM,
     ProviderChatGPTSubscription,
@@ -283,6 +287,7 @@ impl Display for SettingsSection {
             SettingsSection::Knowledge => write!(f, "Knowledge"),
             SettingsSection::ThirdPartyCLIAgents => write!(f, "Third party CLI agents"),
             SettingsSection::Models => write!(f, "Models"),
+            SettingsSection::Providers => write!(f, "Providers"),
             SettingsSection::ProviderOpenAI => write!(f, "OpenAI"),
             SettingsSection::ProviderLiteLLM => write!(f, "LiteLLM"),
             SettingsSection::ProviderChatGPTSubscription => write!(f, "ChatGPT Subscription"),
@@ -317,7 +322,7 @@ impl SettingsSection {
         )
     }
 
-    /// Returns true if this section is a subpage under the "Providers" umbrella.
+    /// Returns true if this section is a legacy provider alias for the Providers page.
     pub fn is_provider_subpage(&self) -> bool {
         matches!(
             self,
@@ -331,6 +336,20 @@ impl SettingsSection {
         )
     }
 
+    /// Returns true if this section opens the unified Providers page.
+    pub fn is_providers_page(&self) -> bool {
+        *self == Self::Providers || self.is_provider_subpage()
+    }
+
+    /// Sidebar section used to highlight Providers for current and legacy names.
+    pub fn nav_section(&self) -> Self {
+        if self.is_providers_page() {
+            Self::Providers
+        } else {
+            *self
+        }
+    }
+
     /// Returns true if this section renders through the AI settings backing page.
     pub fn is_ai_backed_subpage(&self) -> bool {
         matches!(
@@ -340,6 +359,7 @@ impl SettingsSection {
                 | Self::Knowledge
                 | Self::ThirdPartyCLIAgents
                 | Self::Models
+                | Self::Providers
                 | Self::ProviderOpenAI
                 | Self::ProviderLiteLLM
                 | Self::ProviderChatGPTSubscription
@@ -380,7 +400,7 @@ impl SettingsSection {
         ]
     }
 
-    /// The ordered list of provider subpage sections shown under the Providers umbrella.
+    /// Legacy provider section aliases that open the unified Providers page.
     pub fn provider_subpages() -> &'static [Self] {
         &[
             Self::ProviderOpenAI,
@@ -420,7 +440,8 @@ impl FromStr for SettingsSection {
             "MCP servers" | "AgentMCPServers" => Ok(Self::AgentMCPServers),
             "Knowledge" => Ok(Self::Knowledge),
             "Third party CLI agents" | "ThirdPartyCLIAgents" => Ok(Self::ThirdPartyCLIAgents),
-            "Models" | "Agent runtimes" => Ok(Self::ProviderOpenAI),
+            "Providers" => Ok(Self::Providers),
+            "Models" | "Agent runtimes" => Ok(Self::Providers),
             "AWS Bedrock" | "Bedrock" => Ok(Self::ProviderBedrock),
             "OpenAI / LiteLLM" | "LiteLLM" => Ok(Self::ProviderLiteLLM),
             "OpenAI" => Ok(Self::ProviderOpenAI),
@@ -1080,6 +1101,7 @@ fn current_stop_index(
     nav_items: &[SettingsNavItem],
     section: SettingsSection,
 ) -> Option<usize> {
+    let section = section.nav_section();
     stops.iter().position(|stop| match stop {
         NavStop::Section(s) => *s == section,
         NavStop::CollapsedUmbrella { nav_index, .. } => matches!(
@@ -1286,10 +1308,7 @@ impl SettingsView {
                 "Agents",
                 SettingsSection::ai_subpages().to_vec(),
             )),
-            SettingsNavItem::Umbrella(SettingsUmbrella::new(
-                "Providers",
-                SettingsSection::provider_subpages().to_vec(),
-            )),
+            SettingsNavItem::Page(SettingsSection::Providers),
             SettingsNavItem::Umbrella(SettingsUmbrella::new(
                 "Code",
                 vec![
@@ -1424,7 +1443,8 @@ impl SettingsView {
                     self.subpage_filter.clear();
                     for &subpage_section in SettingsSection::ai_subpages()
                         .iter()
-                        .chain(SettingsSection::provider_subpages().iter())
+                        .chain(std::iter::once(&SettingsSection::Providers))
+                        .chain(SettingsSection::provider_subpages())
                     {
                         if subpage_section == SettingsSection::AgentMCPServers {
                             // AgentMCPServers has its own backing page; handled below.
@@ -1538,7 +1558,11 @@ impl SettingsView {
                 // jump to the first visible subpage or page.
                 let current_still_visible = if is_search_active {
                     // For subpages with per-subpage filter, check the subpage itself.
-                    if let Some(md) = self.subpage_filter.get(&self.current_settings_page) {
+                    if let Some(md) = self
+                        .subpage_filter
+                        .get(&self.current_settings_page.nav_section())
+                        .or_else(|| self.subpage_filter.get(&self.current_settings_page))
+                    {
                         md.is_truthy()
                     } else {
                         // Fall back to backing page filter.
@@ -1562,7 +1586,11 @@ impl SettingsView {
                                 SettingsNavItem::Umbrella(umbrella) => umbrella.subpages.clone(),
                             })
                             .find(|section| {
-                                if let Some(md) = self.subpage_filter.get(section) {
+                                if let Some(md) = self
+                                    .subpage_filter
+                                    .get(&section.nav_section())
+                                    .or_else(|| self.subpage_filter.get(section))
+                                {
                                     md.is_truthy()
                                 } else {
                                     let backing = section.parent_page_section();
@@ -1886,12 +1914,13 @@ impl SettingsView {
 
         // When navigating to a subpage, update the backing page's active subpage mode
         // and auto-expand the umbrella containing it.
-        if section.is_subpage() {
+        if section.is_subpage() || section.is_providers_page() {
             // AI-backed subpages: update the AI page's subpage mode.
             if section.is_ai_backed_subpage() {
                 let subpage = AISubpage::from_section(section);
                 self.ai_page_handle.update(ctx, |view, ctx| {
                     view.set_active_subpage(subpage, ctx);
+                    view.expand_provider_panel_for_section(section, ctx);
                 });
             }
             // Code subpages: update the Code page's subpage mode.
@@ -2258,19 +2287,33 @@ impl View for SettingsView {
             match nav_item {
                 SettingsNavItem::Page(section) => {
                     let section = *section;
+                    let backing = section.parent_page_section();
                     // Find the page in settings_pages for render/visibility check.
-                    if let Some((page, match_data)) =
-                        settings_pages.iter().find(|(p, _)| p.section == section)
+                    if let Some((page, page_match)) =
+                        settings_pages.iter().find(|(p, _)| p.section == backing)
                     {
-                        let page_active = section == self.current_settings_page;
+                        let match_data = self
+                            .subpage_filter
+                            .get(&section)
+                            .copied()
+                            .unwrap_or(*page_match);
+                        if !match_data.is_truthy() {
+                            continue;
+                        }
+                        let page_active = section == self.current_settings_page.nav_section();
                         buttons.add_child(
-                            page.render_page_button(appearance, *match_data, page_active)
-                                .on_click(move |ctx, _, _| {
-                                    ctx.dispatch_typed_action(SettingsAction::SelectAndRefresh(
-                                        section,
-                                    ));
-                                })
-                                .finish(),
+                            page.render_page_button(
+                                appearance,
+                                match_data,
+                                page_active,
+                                &section.to_string(),
+                            )
+                            .on_click(move |ctx, _, _| {
+                                ctx.dispatch_typed_action(SettingsAction::SelectAndRefresh(
+                                    section,
+                                ));
+                            })
+                            .finish(),
                         );
                     }
                 }
