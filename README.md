@@ -13,7 +13,7 @@ See [release builds](docs/release-macos.md) and
 
 - A fast terminal, editor, and local workspace for development.
 - Agent conversations with Galaxy-owned permissions for shell, file, and MCP actions.
-- Provider connections for ChatGPT subscriptions, OpenAI-compatible APIs, Anthropic, Gemini,
+- Provider connections for ChatGPT subscriptions, SuperGrok subscriptions, OpenAI-compatible APIs, Anthropic, Gemini,
   Vertex AI, AWS Bedrock, and ACP agent runtimes.
 - Local Galaxy Drive content, including rules, profiles, notebooks, workflows, and MCP settings.
 - Explicit network boundaries: model traffic goes only to configured providers, and network tools

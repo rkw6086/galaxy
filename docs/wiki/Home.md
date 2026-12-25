@@ -17,7 +17,7 @@ This wiki documents Galaxy's behavior. Inherited links to Warp documentation do 
 | --- | --- |
 | [Installation and updates](https://github.com/rkw6086/galaxy/wiki/Installation-and-Updates) | Packages, application launchers, stable/Beta tracks, verification, and automatic updates |
 | [Terminal and workspace](https://github.com/rkw6086/galaxy/wiki/Terminal-and-Workspace) | Commands, tabs/panes, shortcuts, appearance, and launch configurations |
-| [Providers and models](https://github.com/rkw6086/galaxy/wiki/Providers-and-Models) | OpenAI, LiteLLM, ChatGPT subscription, Anthropic, Bedrock, ACP, model discovery, and context budgets |
+| [Providers and models](https://github.com/rkw6086/galaxy/wiki/Providers-and-Models) | OpenAI, LiteLLM, ChatGPT subscription, SuperGrok subscription, Anthropic, Bedrock, ACP, model discovery, and context budgets |
 | [Profiles, permissions, and tools](https://github.com/rkw6086/galaxy/wiki/Profiles-Permissions-and-Tools) | Action approval, provider restrictions, MCP, rules, plans, and background commands |
 | [Data and privacy](https://github.com/rkw6086/galaxy/wiki/Data-and-Privacy) | Local storage, credentials, model traffic, diagnostics, and backups |
 | [Troubleshooting](https://github.com/rkw6086/galaxy/wiki/Troubleshooting) | Startup, shell, provider, context, command, update, and diagnostic problems |

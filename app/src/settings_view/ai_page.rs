@@ -163,6 +163,8 @@ pub enum AISubpage {
     ProviderLiteLLM,
     /// ChatGPT subscription provider settings.
     ProviderChatGPTSubscription,
+    /// SuperGrok subscription provider settings.
+    ProviderSuperGrok,
     ProviderAnthropic,
     /// AWS Bedrock provider settings.
     ProviderBedrock,
@@ -186,6 +188,7 @@ impl AISubpage {
             SettingsSection::ProviderOpenAI => Some(Self::ProviderOpenAI),
             SettingsSection::ProviderLiteLLM => Some(Self::ProviderLiteLLM),
             SettingsSection::ProviderChatGPTSubscription => Some(Self::ProviderChatGPTSubscription),
+            SettingsSection::ProviderSuperGrok => Some(Self::ProviderSuperGrok),
             SettingsSection::ProviderAnthropic => Some(Self::ProviderAnthropic),
             SettingsSection::ProviderBedrock => Some(Self::ProviderBedrock),
             SettingsSection::ProviderACP => Some(Self::ProviderACP),
@@ -1785,6 +1788,7 @@ impl AISettingsPageView {
             OpenAIProviderKind::ChatGPTSubscription => {
                 ProviderSetupProviderType::ChatGPTSubscription
             }
+            OpenAIProviderKind::SuperGrok => ProviderSetupProviderType::SuperGrok,
             OpenAIProviderKind::Anthropic => ProviderSetupProviderType::Anthropic,
             // Settings groups Google connection cards under the OpenAI provider section.
             OpenAIProviderKind::Gemini | OpenAIProviderKind::VertexAI => {
@@ -2147,6 +2151,12 @@ impl AISettingsPageView {
                 widgets.push(Box::new(ProviderSettingsWidget::new(
                     ctx,
                     ProviderSetupProviderType::ChatGPTSubscription,
+                )));
+            }
+            Some(AISubpage::ProviderSuperGrok) => {
+                widgets.push(Box::new(ProviderSettingsWidget::new(
+                    ctx,
+                    ProviderSetupProviderType::SuperGrok,
                 )));
             }
             Some(AISubpage::ProviderAnthropic) => {
@@ -6663,6 +6673,14 @@ impl SettingsWidget for ModelsOverviewWidget {
                     == ModelProviderSection::ChatGPTSubscription
             })
             .count();
+        let supergrok_count = settings
+            .openai_providers
+            .value()
+            .iter()
+            .filter(|provider| {
+                ModelProviderSection::for_provider(provider) == ModelProviderSection::SuperGrok
+            })
+            .count();
         let endpoint_model_count = settings
             .openai_providers
             .value()
@@ -6676,13 +6694,13 @@ impl SettingsWidget for ModelsOverviewWidget {
             .with_spacing(8.)
             .with_child(build_sub_header(appearance, "Models", None).finish())
             .with_child(render_ai_setting_description(
-                "Configure Galaxy's direct model providers and agent runtimes in one place. OpenAI, LiteLLM, ChatGPT subscription, Anthropic / Claude subscription, and Bedrock connections are configured here. ACP coding agents are shown read-only because the agent runtime controls their model, login, session, and tool loop.",
+                "Configure Galaxy's direct model providers and agent runtimes in one place. OpenAI, LiteLLM, ChatGPT subscription, SuperGrok subscription, Anthropic / Claude subscription, and Bedrock connections are configured here. ACP coding agents are shown read-only because the agent runtime controls their model, login, session, and tool loop.",
                 true,
                 app,
             ))
             .with_child(render_ai_setting_description(
                 format!(
-                    "{openai_count} OpenAI provider(s); {litellm_count} LiteLLM provider(s); {chatgpt_count} ChatGPT subscription provider(s); {anthropic_count} Anthropic / Claude subscription provider(s); {endpoint_model_count} direct model(s); {bedrock_model_count} Bedrock model(s); {agent_runtime_count} enabled ACP runtime(s)."
+                    "{openai_count} OpenAI provider(s); {litellm_count} LiteLLM provider(s); {chatgpt_count} ChatGPT subscription provider(s); {supergrok_count} SuperGrok subscription provider(s); {anthropic_count} Anthropic / Claude subscription provider(s); {endpoint_model_count} direct model(s); {bedrock_model_count} Bedrock model(s); {agent_runtime_count} enabled ACP runtime(s)."
                 ),
                 true,
                 app,
@@ -6697,6 +6715,7 @@ enum ModelProviderSection {
     OpenAI,
     LiteLLM,
     ChatGPTSubscription,
+    SuperGrok,
 }
 
 impl ModelProviderSection {
@@ -6708,6 +6727,7 @@ impl ModelProviderSection {
             | OpenAIProviderKind::VertexAI => Self::OpenAI,
             OpenAIProviderKind::LiteLLM => Self::LiteLLM,
             OpenAIProviderKind::ChatGPTSubscription => Self::ChatGPTSubscription,
+            OpenAIProviderKind::SuperGrok => Self::SuperGrok,
         }
     }
 }
@@ -6735,6 +6755,7 @@ struct ProviderSettingsWidget {
     add_openai_provider_button: ViewHandle<ActionButton>,
     add_litellm_provider_button: ViewHandle<ActionButton>,
     add_chatgpt_provider_button: ViewHandle<ActionButton>,
+    add_supergrok_provider_button: ViewHandle<ActionButton>,
     bedrock_add_button: ViewHandle<ActionButton>,
     acp_add_button: ViewHandle<ActionButton>,
     bedrock_edit_button: ViewHandle<ActionButton>,
@@ -6827,6 +6848,15 @@ impl ProviderSettingsWidget {
                     ));
                 })
         });
+        let add_supergrok_provider_button = ctx.add_typed_action_view(|_| {
+            ActionButton::new("Add provider", SecondaryTheme)
+                .with_icon(Icon::Plus)
+                .on_click(|ctx| {
+                    ctx.dispatch_typed_action(AISettingsPageAction::AddOpenAIProvider(
+                        ProviderSetupProviderType::SuperGrok,
+                    ));
+                })
+        });
         let bedrock_add_button = ctx.add_typed_action_view(|_| {
             ActionButton::new("Add provider", SecondaryTheme)
                 .with_icon(Icon::Plus)
@@ -6868,6 +6898,7 @@ impl ProviderSettingsWidget {
             add_openai_provider_button,
             add_litellm_provider_button,
             add_chatgpt_provider_button,
+            add_supergrok_provider_button,
             bedrock_add_button,
             acp_add_button,
             bedrock_edit_button,
@@ -6899,6 +6930,7 @@ impl ProviderSettingsWidget {
             OpenAIProviderKind::OpenAI => "OpenAI",
             OpenAIProviderKind::LiteLLM => "LiteLLM",
             OpenAIProviderKind::ChatGPTSubscription => "ChatGPT subscription",
+            OpenAIProviderKind::SuperGrok => "SuperGrok subscription",
             OpenAIProviderKind::Anthropic => {
                 if provider
                     .api_key
@@ -6921,10 +6953,12 @@ impl ProviderSettingsWidget {
     ) -> String {
         let mut details = Vec::new();
 
-        if let Some(default_context_size) = model
-            .default_context_size
-            .filter(|_| provider.kind != OpenAIProviderKind::ChatGPTSubscription)
-        {
+        if let Some(default_context_size) = model.default_context_size.filter(|_| {
+            !matches!(
+                provider.kind,
+                OpenAIProviderKind::ChatGPTSubscription | OpenAIProviderKind::SuperGrok
+            )
+        }) {
             details.push(format!("Default context: {default_context_size}"));
         }
         if let Some(max_input_tokens) = model.max_input_tokens {
@@ -7525,6 +7559,7 @@ impl ProviderSettingsWidget {
             ProviderSetupProviderType::ChatGPTSubscription => {
                 Some(ModelProviderSection::ChatGPTSubscription)
             }
+            ProviderSetupProviderType::SuperGrok => Some(ModelProviderSection::SuperGrok),
             ProviderSetupProviderType::Anthropic => Some(ModelProviderSection::Anthropic),
             ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI
@@ -7538,6 +7573,7 @@ impl ProviderSettingsWidget {
             ProviderSetupProviderType::OpenAI => "OpenAI",
             ProviderSetupProviderType::LiteLLM => "LiteLLM",
             ProviderSetupProviderType::ChatGPTSubscription => "ChatGPT Subscription",
+            ProviderSetupProviderType::SuperGrok => "SuperGrok Subscription",
             ProviderSetupProviderType::Bedrock => "Bedrock",
             ProviderSetupProviderType::Acp => "Claude Code",
             ProviderSetupProviderType::Anthropic => "Anthropic / Claude subscription",
@@ -7556,6 +7592,9 @@ impl ProviderSettingsWidget {
             }
             ProviderSetupProviderType::ChatGPTSubscription => {
                 "Use your ChatGPT subscription through the supported authentication flow."
+            }
+            ProviderSetupProviderType::SuperGrok => {
+                "Use your SuperGrok subscription through xAI device sign-in. Galaxy stores its own session and never reads another application's credentials."
             }
             ProviderSetupProviderType::Bedrock => {
                 "Use AWS Bedrock credentials and discovered Bedrock foundation models."
@@ -7576,6 +7615,9 @@ impl ProviderSettingsWidget {
             ProviderSetupProviderType::ChatGPTSubscription => {
                 "No ChatGPT subscription provider configured."
             }
+            ProviderSetupProviderType::SuperGrok => {
+                "No SuperGrok subscription provider configured."
+            }
             ProviderSetupProviderType::Bedrock => "No Bedrock provider configured.",
             ProviderSetupProviderType::Acp => "No Claude Code connection configured.",
             ProviderSetupProviderType::Anthropic => "No Anthropic provider configured.",
@@ -7594,6 +7636,7 @@ impl ProviderSettingsWidget {
             ProviderSetupProviderType::ChatGPTSubscription => {
                 Some(&self.add_chatgpt_provider_button)
             }
+            ProviderSetupProviderType::SuperGrok => Some(&self.add_supergrok_provider_button),
             ProviderSetupProviderType::Bedrock => Some(&self.bedrock_add_button),
             ProviderSetupProviderType::Acp => Some(&self.acp_add_button),
             ProviderSetupProviderType::Anthropic => Some(&self.add_anthropic_provider_button),
@@ -7654,7 +7697,7 @@ impl SettingsWidget for ProviderSettingsWidget {
     type View = AISettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "openai chatgpt pro subscription litellm custom provider endpoint api key models acp agent client protocol"
+        "openai chatgpt pro subscription supergrok xai grok litellm custom provider endpoint api key models acp agent client protocol"
     }
 
     fn should_render(&self, _app: &AppContext) -> bool {
@@ -7682,6 +7725,7 @@ impl SettingsWidget for ProviderSettingsWidget {
             ProviderSetupProviderType::OpenAI
             | ProviderSetupProviderType::LiteLLM
             | ProviderSetupProviderType::ChatGPTSubscription
+            | ProviderSetupProviderType::SuperGrok
             | ProviderSetupProviderType::Anthropic => {
                 if is_setup_visible {
                     column.add_child(Self::render_inline_setup(appearance, view));

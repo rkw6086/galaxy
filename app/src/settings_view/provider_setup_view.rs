@@ -82,6 +82,8 @@ pub(super) fn model_catalog_table(
 use crate::ai::chatgpt_auth::{ChatGPTAuthModel, ChatGPTAuthModelEvent, ChatGPTAuthState};
 use crate::ai::harness_display;
 use crate::ai::llms::{merge_discovered_provider_models, replace_litellm_catalog, LLMPreferences};
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::supergrok_auth::{SuperGrokAuthModel, SuperGrokAuthModelEvent, SuperGrokAuthState};
 use crate::appearance::Appearance;
 use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, SingleLineEditorOptions, TextColors, TextOptions,
@@ -112,6 +114,7 @@ pub enum ProviderSetupProviderType {
     OpenAI,
     LiteLLM,
     ChatGPTSubscription,
+    SuperGrok,
     Anthropic,
     Gemini,
     VertexAI,
@@ -134,6 +137,11 @@ const PROVIDER_TYPE_OPTIONS: &[(ProviderSetupProviderType, &str, &str)] = &[
         ProviderSetupProviderType::ChatGPTSubscription,
         "ChatGPT subscription",
         "Use your ChatGPT Plus or Pro subscription with native OAuth.",
+    ),
+    (
+        ProviderSetupProviderType::SuperGrok,
+        "xAI SuperGrok subscription",
+        "Use your SuperGrok subscription with xAI device sign-in.",
     ),
     (
         ProviderSetupProviderType::Anthropic,
@@ -274,6 +282,11 @@ pub enum ProviderSetupViewAction {
     CycleModelCapability(usize, CapabilityKey),
     ConnectChatGPT,
     CancelChatGPTSignIn,
+    ConnectSuperGrok,
+    CancelSuperGrokSignIn,
+    DisconnectSuperGrok,
+    OpenSuperGrokSignIn,
+    AddManualModel,
     ConnectClaude,
     SignOutClaude,
     CancelClaudeSignIn,
@@ -320,6 +333,13 @@ pub struct ProviderSetupView {
     #[cfg(not(target_family = "wasm"))]
     chatgpt_signin_generation: Option<u64>,
     chatgpt_connect_mouse_state: MouseStateHandle,
+    #[cfg(not(target_family = "wasm"))]
+    supergrok_signin_generation: Option<u64>,
+    supergrok_connect_mouse_state: MouseStateHandle,
+    supergrok_open_mouse_state: MouseStateHandle,
+    supergrok_disconnect_mouse_state: MouseStateHandle,
+    add_manual_model_mouse_state: MouseStateHandle,
+    manual_model_editor: ViewHandle<EditorView>,
     claude_connect_mouse_state: MouseStateHandle,
     claude_signin_abort: Option<futures::future::AbortHandle>,
     claude_signin_generation: u64,
@@ -376,6 +396,7 @@ impl ProviderSetupView {
         let acp_agent_id_editor = Self::create_editor("claude-acp", false, ctx);
         let acp_command_editor = Self::create_editor("Optional executable", false, ctx);
         let acp_args_editor = Self::create_editor(r#"["arg1", "arg2"]"#, false, ctx);
+        let manual_model_editor = Self::create_editor("grok-4.6", false, ctx);
 
         let acp_agent_buttons = galaxy_acp::known_acp_agents()
             .iter()
@@ -494,6 +515,17 @@ impl ProviderSetupView {
             }
         });
 
+        #[cfg(not(target_family = "wasm"))]
+        ctx.subscribe_to_model(&SuperGrokAuthModel::handle(ctx), |me, _, event, ctx| {
+            if matches!(event, SuperGrokAuthModelEvent::StateChanged) {
+                if me.step == ProviderSetupStep::Discover {
+                    me.try_discover_supergrok(ctx);
+                }
+                me.update_next_button(ctx);
+                ctx.notify();
+            }
+        });
+
         let back_button = ctx.add_typed_action_view(|_| {
             ActionButton::new("Back", NakedTheme).on_click(|ctx| {
                 ctx.dispatch_typed_action(ProviderSetupViewAction::Back);
@@ -565,6 +597,13 @@ impl ProviderSetupView {
             #[cfg(not(target_family = "wasm"))]
             chatgpt_signin_generation: None,
             chatgpt_connect_mouse_state: MouseStateHandle::default(),
+            #[cfg(not(target_family = "wasm"))]
+            supergrok_signin_generation: None,
+            supergrok_connect_mouse_state: MouseStateHandle::default(),
+            supergrok_open_mouse_state: MouseStateHandle::default(),
+            supergrok_disconnect_mouse_state: MouseStateHandle::default(),
+            add_manual_model_mouse_state: MouseStateHandle::default(),
+            manual_model_editor,
             claude_connect_mouse_state: MouseStateHandle::default(),
             claude_signin_abort: None,
             claude_signin_generation: 0,
@@ -621,6 +660,7 @@ impl ProviderSetupView {
             ProviderSetupProviderType::OpenAI => "OpenAI",
             ProviderSetupProviderType::LiteLLM => "LiteLLM",
             ProviderSetupProviderType::ChatGPTSubscription => "ChatGPT Subscription",
+            ProviderSetupProviderType::SuperGrok => "SuperGrok",
             ProviderSetupProviderType::Anthropic => "Anthropic",
             ProviderSetupProviderType::Gemini => "Google Gemini",
             ProviderSetupProviderType::VertexAI => "Google Vertex AI",
@@ -634,6 +674,7 @@ impl ProviderSetupView {
             ProviderSetupProviderType::OpenAI => "https://api.openai.com/v1",
             ProviderSetupProviderType::LiteLLM
             | ProviderSetupProviderType::ChatGPTSubscription
+            | ProviderSetupProviderType::SuperGrok
             | ProviderSetupProviderType::Anthropic
             | ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI
@@ -657,6 +698,10 @@ impl ProviderSetupView {
     ) {
         self.cancel_acp_setup();
         self.cancel_claude_signin();
+        #[cfg(not(target_family = "wasm"))]
+        self.cancel_chatgpt_signin(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        self.cancel_supergrok_signin(ctx);
         self.step = ProviderSetupStep::Configure;
         self.editing_index = None;
         self.provider_type = provider_type;
@@ -721,6 +766,7 @@ impl ProviderSetupView {
             OpenAIProviderKind::ChatGPTSubscription => {
                 ProviderSetupProviderType::ChatGPTSubscription
             }
+            OpenAIProviderKind::SuperGrok => ProviderSetupProviderType::SuperGrok,
             OpenAIProviderKind::Anthropic => ProviderSetupProviderType::Anthropic,
             OpenAIProviderKind::Gemini => ProviderSetupProviderType::Gemini,
             OpenAIProviderKind::VertexAI => ProviderSetupProviderType::VertexAI,
@@ -1075,7 +1121,13 @@ impl ProviderSetupView {
             ProviderSetupStep::Configure => ("Next", !self.is_configure_valid()),
             ProviderSetupStep::Discover => (
                 if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
-                    "Retry"
+                    if self.provider_type == ProviderSetupProviderType::SuperGrok
+                        && !self.draft_models.is_empty()
+                    {
+                        "Continue"
+                    } else {
+                        "Retry"
+                    }
                 } else {
                     "Testing..."
                 },
@@ -1085,6 +1137,7 @@ impl ProviderSetupView {
                 ProviderSetupProviderType::OpenAI
                 | ProviderSetupProviderType::LiteLLM
                 | ProviderSetupProviderType::ChatGPTSubscription
+                | ProviderSetupProviderType::SuperGrok
                 | ProviderSetupProviderType::Anthropic
                 | ProviderSetupProviderType::Gemini
                 | ProviderSetupProviderType::VertexAI => (
@@ -1115,6 +1168,7 @@ impl ProviderSetupView {
                 ProviderSetupProviderType::ChatGPTSubscription => {
                     OpenAIProviderKind::ChatGPTSubscription
                 }
+                ProviderSetupProviderType::SuperGrok => OpenAIProviderKind::SuperGrok,
                 ProviderSetupProviderType::Bedrock | ProviderSetupProviderType::Acp => {
                     OpenAIProviderKind::LiteLLM
                 }
@@ -1127,6 +1181,7 @@ impl ProviderSetupView {
             base_url: if matches!(
                 self.provider_type,
                 ProviderSetupProviderType::ChatGPTSubscription
+                    | ProviderSetupProviderType::SuperGrok
                     | ProviderSetupProviderType::Anthropic
                     | ProviderSetupProviderType::Gemini
                     | ProviderSetupProviderType::VertexAI
@@ -1178,6 +1233,8 @@ impl ProviderSetupView {
                 }
                 #[cfg(not(target_family = "wasm"))]
                 self.cancel_chatgpt_signin(ctx);
+                #[cfg(not(target_family = "wasm"))]
+                self.cancel_supergrok_signin(ctx);
                 self.step = ProviderSetupStep::ProviderType;
                 self.discovery_state = DiscoveryState::Idle;
                 self.update_next_button(ctx);
@@ -1240,6 +1297,10 @@ impl ProviderSetupView {
         match self.provider_type {
             ProviderSetupProviderType::ChatGPTSubscription => {
                 self.try_discover_chatgpt(ctx);
+                return;
+            }
+            ProviderSetupProviderType::SuperGrok => {
+                self.try_discover_supergrok(ctx);
                 return;
             }
             ProviderSetupProviderType::Bedrock => {
@@ -1419,6 +1480,68 @@ impl ProviderSetupView {
         ctx.notify();
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn try_discover_supergrok(&mut self, ctx: &mut ViewContext<Self>) {
+        if !matches!(
+            SuperGrokAuthModel::as_ref(ctx).state(),
+            SuperGrokAuthState::Connected
+        ) {
+            self.discovery_state = DiscoveryState::Failed(
+                "Connect your SuperGrok subscription before continuing.".to_string(),
+            );
+            self.update_next_button(ctx);
+            ctx.notify();
+            return;
+        }
+
+        self.discovery_state = DiscoveryState::Loading;
+        self.update_next_button(ctx);
+        ctx.notify();
+
+        let provider = self.draft_provider();
+        let existing_models = self.draft_models.clone();
+        let generation = self.acp_discovery_generation;
+        ctx.spawn(
+            async move { LLMPreferences::discover_openai_provider_models(provider).await },
+            move |me, result, ctx| {
+                if generation != me.acp_discovery_generation
+                    || me.provider_type != ProviderSetupProviderType::SuperGrok
+                    || me.step != ProviderSetupStep::Discover
+                {
+                    return;
+                }
+                match result {
+                    Ok(models) => {
+                        me.draft_models = crate::ai::llms::merge_discovered_provider_models(
+                            &existing_models,
+                            models,
+                        );
+                        me.discovery_state = DiscoveryState::Idle;
+                        me.step = ProviderSetupStep::Models;
+                        me.sync_model_switches(ctx);
+                        me.update_next_button(ctx);
+                        ctx.focus(&me.name_editor);
+                        ctx.notify();
+                    }
+                    Err(error) => {
+                        me.discovery_state = DiscoveryState::Failed(error);
+                        me.update_next_button(ctx);
+                        ctx.notify();
+                    }
+                }
+            },
+        );
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn try_discover_supergrok(&mut self, ctx: &mut ViewContext<Self>) {
+        self.discovery_state = DiscoveryState::Failed(
+            "SuperGrok subscription providers are available in the desktop app.".to_string(),
+        );
+        self.update_next_button(ctx);
+        ctx.notify();
+    }
+
     fn bedrock_option(
         appearance: &Appearance,
         toggle: Box<dyn Element>,
@@ -1562,6 +1685,49 @@ impl ProviderSetupView {
         if let Some(generation) = self.chatgpt_signin_generation.take() {
             ChatGPTAuthModel::handle(ctx)
                 .update(ctx, |model, ctx| model.cancel_sign_in(generation, ctx));
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn cancel_supergrok_signin(&mut self, ctx: &mut ViewContext<Self>) {
+        if let Some(generation) = self.supergrok_signin_generation.take() {
+            SuperGrokAuthModel::handle(ctx)
+                .update(ctx, |model, ctx| model.cancel_sign_in(generation, ctx));
+        }
+    }
+
+    fn add_manual_model(&mut self, ctx: &mut ViewContext<Self>) {
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = ctx;
+            return;
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let model_id = self.manual_model_editor.as_ref(ctx).buffer_text(ctx);
+            let Some(model) = crate::ai::supergrok_auth::manual_model(&model_id) else {
+                return;
+            };
+            if self
+                .draft_models
+                .iter()
+                .any(|existing| existing.model_id == model.model_id)
+            {
+                return;
+            }
+            self.draft_models.push(model);
+            self.manual_model_editor.update(ctx, |editor, ctx| {
+                editor.system_reset_buffer_text("", ctx);
+            });
+            self.sync_model_switches(ctx);
+            if matches!(self.discovery_state, DiscoveryState::Failed(_))
+                && !self.draft_models.is_empty()
+            {
+                self.discovery_state = DiscoveryState::Idle;
+                self.step = ProviderSetupStep::Models;
+            }
+            self.update_next_button(ctx);
+            ctx.notify();
         }
     }
 
@@ -1791,6 +1957,192 @@ impl ProviderSetupView {
             .finish()
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn render_supergrok_auth(
+        &self,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn galaxyui::Element> {
+        let model = SuperGrokAuthModel::as_ref(app);
+        let state = model.state();
+        let mut children = vec![Self::render_label(appearance, "SuperGrok authorization")];
+        let description = match state {
+            SuperGrokAuthState::NotConnected => {
+                "Connect your SuperGrok subscription to continue.".to_string()
+            }
+            SuperGrokAuthState::Starting => "Starting xAI device sign-in...".to_string(),
+            SuperGrokAuthState::AwaitingDevice { user_code, .. } => {
+                format!("Enter this code in your browser: {user_code}")
+            }
+            SuperGrokAuthState::Connected => "SuperGrok subscription connected.".to_string(),
+            SuperGrokAuthState::Failed(_) => "SuperGrok connection failed.".to_string(),
+        };
+        children.push(
+            Text::new(description, appearance.ui_font_family(), INPUT_FONT_SIZE)
+                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                .soft_wrap(true)
+                .finish(),
+        );
+        if let SuperGrokAuthState::AwaitingDevice {
+            verification_url,
+            url,
+            ..
+        } = state
+        {
+            children.push(
+                Text::new(
+                    format!("Verification link: {verification_url}"),
+                    appearance.monospace_font_family(),
+                    11.,
+                )
+                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                .soft_wrap(true)
+                .finish(),
+            );
+            children.push(
+                Text::new(
+                    format!("If the browser did not open, use {url}"),
+                    appearance.ui_font_family(),
+                    INPUT_FONT_SIZE,
+                )
+                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                .soft_wrap(true)
+                .finish(),
+            );
+            children.push(
+                appearance
+                    .ui_builder()
+                    .button(
+                        ButtonVariant::Secondary,
+                        self.supergrok_open_mouse_state.clone(),
+                    )
+                    .with_text_label("Open sign-in page".to_owned())
+                    .build()
+                    .on_click(move |ctx, _, _| {
+                        ctx.dispatch_typed_action(ProviderSetupViewAction::OpenSuperGrokSignIn);
+                    })
+                    .finish(),
+            );
+        }
+        if let SuperGrokAuthState::Failed(error) = state {
+            children.push(
+                Text::new(error.clone(), appearance.monospace_font_family(), 11.)
+                    .with_color(appearance.theme().ui_error_color())
+                    .soft_wrap(true)
+                    .finish(),
+            );
+        }
+
+        let pending = matches!(
+            state,
+            SuperGrokAuthState::Starting | SuperGrokAuthState::AwaitingDevice { .. }
+        );
+        if !pending || self.supergrok_signin_generation == model.pending_sign_in() {
+            children.push(
+                appearance
+                    .ui_builder()
+                    .button(
+                        ButtonVariant::Secondary,
+                        self.supergrok_connect_mouse_state.clone(),
+                    )
+                    .with_text_label(
+                        if pending {
+                            "Cancel sign-in"
+                        } else if matches!(state, SuperGrokAuthState::Connected) {
+                            "Reconnect SuperGrok"
+                        } else {
+                            "Connect SuperGrok"
+                        }
+                        .to_owned(),
+                    )
+                    .build()
+                    .on_click(move |ctx, _, _| {
+                        let action = if pending {
+                            ProviderSetupViewAction::CancelSuperGrokSignIn
+                        } else {
+                            ProviderSetupViewAction::ConnectSuperGrok
+                        };
+                        ctx.dispatch_typed_action(action);
+                    })
+                    .finish(),
+            );
+        }
+        if matches!(state, SuperGrokAuthState::Connected) {
+            children.push(
+                appearance
+                    .ui_builder()
+                    .button(
+                        ButtonVariant::Secondary,
+                        self.supergrok_disconnect_mouse_state.clone(),
+                    )
+                    .with_text_label("Disconnect SuperGrok".to_owned())
+                    .build()
+                    .on_click(move |ctx, _, _| {
+                        ctx.dispatch_typed_action(ProviderSetupViewAction::DisconnectSuperGrok);
+                    })
+                    .finish(),
+            );
+        }
+
+        Flex::column()
+            .with_spacing(10.)
+            .with_children(children)
+            .finish()
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn render_supergrok_auth(
+        &self,
+        appearance: &Appearance,
+        _app: &AppContext,
+    ) -> Box<dyn galaxyui::Element> {
+        Flex::column()
+            .with_spacing(8.)
+            .with_child(Self::render_label(appearance, "SuperGrok authorization"))
+            .with_child(
+                Text::new(
+                    "SuperGrok subscription providers are available in the desktop app.",
+                    appearance.ui_font_family(),
+                    INPUT_FONT_SIZE,
+                )
+                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                .soft_wrap(true)
+                .finish(),
+            )
+            .finish()
+    }
+
+    fn render_manual_model_fallback(&self, appearance: &Appearance) -> Box<dyn galaxyui::Element> {
+        Flex::column()
+            .with_spacing(8.)
+            .with_child(self.render_input(appearance, "Manual model ID", &self.manual_model_editor))
+            .with_child(
+                appearance
+                    .ui_builder()
+                    .button(
+                        ButtonVariant::Secondary,
+                        self.add_manual_model_mouse_state.clone(),
+                    )
+                    .with_text_label("Add model ID".to_owned())
+                    .build()
+                    .on_click(move |ctx, _, _| {
+                        ctx.dispatch_typed_action(ProviderSetupViewAction::AddManualModel);
+                    })
+                    .finish(),
+            )
+            .with_child(
+                Text::new(
+                    "If discovery does not list a model your plan supports, enter its ID, such as grok-4.6.",
+                    appearance.ui_font_family(),
+                    INPUT_FONT_SIZE,
+                )
+                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                .soft_wrap(true)
+                .finish(),
+            )
+            .finish()
+    }
+
     fn render_configure(
         &self,
         appearance: &Appearance,
@@ -1808,6 +2160,9 @@ impl ProviderSetupView {
         match self.provider_type {
             ProviderSetupProviderType::ChatGPTSubscription => {
                 children.push(self.render_chatgpt_auth(appearance, app));
+            }
+            ProviderSetupProviderType::SuperGrok => {
+                children.push(self.render_supergrok_auth(appearance, app));
             }
             ProviderSetupProviderType::OpenAI => {
                 children.push(self.render_input(appearance, "Base URL", &self.base_url_editor));
@@ -2082,6 +2437,12 @@ impl ProviderSetupView {
         {
             column = column.with_child(self.render_chatgpt_auth(appearance, app));
         }
+        if self.provider_type == ProviderSetupProviderType::SuperGrok
+            && matches!(self.discovery_state, DiscoveryState::Failed(_))
+        {
+            column = column.with_child(self.render_supergrok_auth(appearance, app));
+            column = column.with_child(self.render_manual_model_fallback(appearance));
+        }
         column.finish()
     }
 
@@ -2124,6 +2485,9 @@ impl ProviderSetupView {
             ProviderSetupProviderType::ChatGPTSubscription
             | ProviderSetupProviderType::OpenAI
             | ProviderSetupProviderType::LiteLLM => {
+                (Icon::OpenAILogo, crate::terminal::cli_agent::OPENAI_COLOR)
+            }
+            ProviderSetupProviderType::SuperGrok => {
                 (Icon::OpenAILogo, crate::terminal::cli_agent::OPENAI_COLOR)
             }
             ProviderSetupProviderType::Anthropic => {
@@ -2421,7 +2785,7 @@ impl ProviderSetupView {
             appearance,
         );
 
-        Flex::column()
+        let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.)
             .with_child(self.render_input(appearance, "Connection name", &self.name_editor))
@@ -2435,8 +2799,11 @@ impl ProviderSetupView {
                 .soft_wrap(true)
                 .finish(),
             )
-            .with_child(table)
-            .finish()
+            .with_child(table);
+        if self.provider_type == ProviderSetupProviderType::SuperGrok {
+            column = column.with_child(self.render_manual_model_fallback(appearance));
+        }
+        column.finish()
     }
 
     fn render_footer(&self) -> Box<dyn galaxyui::Element> {
@@ -2498,6 +2865,7 @@ impl ProviderSetupView {
                         || !self.draft_acp.command.trim().is_empty())
             }
             ProviderSetupProviderType::ChatGPTSubscription => true,
+            ProviderSetupProviderType::SuperGrok => true,
             ProviderSetupProviderType::Bedrock => match self.draft_bedrock.auth_method {
                 BedrockAuthMethod::Sso => {
                     !self.draft_bedrock.auto_login
@@ -2517,6 +2885,7 @@ impl ProviderSetupView {
             ProviderSetupProviderType::OpenAI
             | ProviderSetupProviderType::LiteLLM
             | ProviderSetupProviderType::ChatGPTSubscription
+            | ProviderSetupProviderType::SuperGrok
             | ProviderSetupProviderType::Anthropic
             | ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI => !self.draft_models.is_empty(),
@@ -2662,6 +3031,7 @@ impl View for ProviderSetupView {
     #[cfg(not(target_family = "wasm"))]
     fn on_window_closed(&mut self, ctx: &mut ViewContext<Self>) {
         self.cancel_chatgpt_signin(ctx);
+        self.cancel_supergrok_signin(ctx);
         self.cancel_claude_signin();
         self.cancel_acp_setup();
     }
@@ -2696,6 +3066,8 @@ impl TypedActionView for ProviderSetupView {
                 if self.provider_type != *kind {
                     #[cfg(not(target_family = "wasm"))]
                     self.cancel_chatgpt_signin(ctx);
+                    #[cfg(not(target_family = "wasm"))]
+                    self.cancel_supergrok_signin(ctx);
                     self.cancel_claude_signin();
                     self.draft_api_key = None;
                     self.claude_credentials_available = false;
@@ -2709,7 +3081,11 @@ impl TypedActionView for ProviderSetupView {
                     self.draft_bedrock = BedrockProviderDraft::from_settings(ctx);
                     self.draft_name.clone_from(&self.draft_bedrock.name);
                 }
-                if matches!(*kind, ProviderSetupProviderType::ChatGPTSubscription) {
+                if matches!(
+                    *kind,
+                    ProviderSetupProviderType::ChatGPTSubscription
+                        | ProviderSetupProviderType::SuperGrok
+                ) {
                     self.draft_api_key = None;
                 }
                 self.sync_editors(ctx);
@@ -2733,13 +3109,20 @@ impl TypedActionView for ProviderSetupView {
                 ProviderSetupStep::Configure => self.begin_discovery(ctx),
                 ProviderSetupStep::Discover => {
                     if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
-                        self.begin_discovery(ctx);
+                        if self.provider_type == ProviderSetupProviderType::SuperGrok
+                            && !self.draft_models.is_empty()
+                        {
+                            self.jump_to_step(ProviderSetupStep::Models, ctx);
+                        } else {
+                            self.begin_discovery(ctx);
+                        }
                     }
                 }
                 ProviderSetupStep::Models => match self.provider_type {
                     ProviderSetupProviderType::OpenAI
                     | ProviderSetupProviderType::LiteLLM
                     | ProviderSetupProviderType::ChatGPTSubscription
+                    | ProviderSetupProviderType::SuperGrok
                     | ProviderSetupProviderType::Anthropic
                     | ProviderSetupProviderType::Gemini
                     | ProviderSetupProviderType::VertexAI => {
@@ -2796,6 +3179,8 @@ impl TypedActionView for ProviderSetupView {
                 self.cancel_claude_signin();
                 #[cfg(not(target_family = "wasm"))]
                 self.cancel_chatgpt_signin(ctx);
+                #[cfg(not(target_family = "wasm"))]
+                self.cancel_supergrok_signin(ctx);
                 self.discovery_state = DiscoveryState::Idle;
                 ctx.emit(ProviderSetupViewEvent::Close);
             }
@@ -2849,6 +3234,32 @@ impl TypedActionView for ProviderSetupView {
                 #[cfg(not(target_family = "wasm"))]
                 self.cancel_chatgpt_signin(ctx);
             }
+            ProviderSetupViewAction::ConnectSuperGrok => {
+                #[cfg(not(target_family = "wasm"))]
+                if let Some(generation) =
+                    SuperGrokAuthModel::handle(ctx).update(ctx, |model, ctx| model.connect(ctx))
+                {
+                    self.supergrok_signin_generation = Some(generation);
+                }
+            }
+            ProviderSetupViewAction::CancelSuperGrokSignIn => {
+                #[cfg(not(target_family = "wasm"))]
+                self.cancel_supergrok_signin(ctx);
+            }
+            ProviderSetupViewAction::DisconnectSuperGrok => {
+                #[cfg(not(target_family = "wasm"))]
+                SuperGrokAuthModel::handle(ctx).update(ctx, |model, ctx| model.disconnect(ctx));
+            }
+            ProviderSetupViewAction::OpenSuperGrokSignIn =>
+            {
+                #[cfg(not(target_family = "wasm"))]
+                if let SuperGrokAuthState::AwaitingDevice { url, .. } =
+                    SuperGrokAuthModel::as_ref(ctx).state()
+                {
+                    ctx.open_url(url);
+                }
+            }
+            ProviderSetupViewAction::AddManualModel => self.add_manual_model(ctx),
             ProviderSetupViewAction::ConnectClaude => {
                 #[cfg(not(target_family = "wasm"))]
                 self.connect_claude(ctx);
@@ -2924,6 +3335,7 @@ fn provider_type_label(kind: ProviderSetupProviderType) -> &'static str {
         ProviderSetupProviderType::OpenAI => "OpenAI",
         ProviderSetupProviderType::LiteLLM => "LiteLLM",
         ProviderSetupProviderType::ChatGPTSubscription => "ChatGPT subscription",
+        ProviderSetupProviderType::SuperGrok => "xAI SuperGrok subscription",
         ProviderSetupProviderType::Anthropic => "Anthropic",
         ProviderSetupProviderType::Gemini => "Google Gemini",
         ProviderSetupProviderType::VertexAI => "Google Vertex AI",

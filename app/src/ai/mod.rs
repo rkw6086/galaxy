@@ -67,6 +67,8 @@ pub mod request_usage_model;
 pub(crate) mod restored_conversations;
 pub(crate) mod runtime;
 pub(crate) mod skills;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod supergrok_auth;
 pub(crate) mod tool_diagnostics;
 pub(crate) mod voice;
 pub use agent_tips::*;
@@ -98,6 +100,8 @@ pub fn init(app: &mut AppContext) {
     app.add_singleton_model(acp::AcpRuntimeModel::new);
     #[cfg(not(target_family = "wasm"))]
     app.add_singleton_model(chatgpt_auth::ChatGPTAuthModel::new);
+    #[cfg(not(target_family = "wasm"))]
+    app.add_singleton_model(supergrok_auth::SuperGrokAuthModel::new);
     #[cfg(not(target_family = "wasm"))]
     app.add_singleton_model(claude_oauth::ClaudeOAuthModel::new);
     blocklist::keyboard_navigable_buttons::init(app);

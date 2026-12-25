@@ -269,6 +269,24 @@ impl CrosscheckReviewer {
                     )
                     .await
             }
+            ProviderConfig::OpenAI(config) if config.kind == OpenAIProviderKind::SuperGrok => {
+                let runtime = galaxy_agent_rig::SuperGrokRuntime::new(
+                    galaxy_agent_rig::SuperGrokRuntimeConfig {
+                        model: config.model.unwrap_or(model_id),
+                        reasoning_effort: config.reasoning_effort,
+                        max_output_tokens: Some(u64::from(REVIEWER_MAX_OUTPUT_TOKENS)),
+                    },
+                )
+                .with_credential_resolver(crate::ai::supergrok_auth::credential_resolver());
+                runtime
+                    .complete_text(
+                        prompt::CROSSCHECK_REVIEWER_SYSTEM_PROMPT.to_string(),
+                        format!(
+                            "Please review the following agent output:\n\n---\n\n{agent_output}"
+                        ),
+                    )
+                    .await
+            }
             ProviderConfig::OpenAI(config) => {
                 Self::invoke_via_openai(agent_output, model_id, config).await
             }

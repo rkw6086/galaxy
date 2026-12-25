@@ -5,8 +5,8 @@ use galaxy_agent_core::{AgentRuntime, ToolCall, TurnRequest};
 use galaxy_agent_rig::{
     AnthropicRuntime, AnthropicRuntimeConfig, BedrockRigConfig, BedrockRuntime,
     ChatGPTSubscriptionRuntime, ChatGPTSubscriptionRuntimeConfig, GeminiRuntime,
-    GeminiRuntimeConfig, OpenAICompatibleRuntime, OpenAICompatibleRuntimeConfig, VertexAiRuntime,
-    VertexAiRuntimeConfig,
+    GeminiRuntimeConfig, OpenAICompatibleRuntime, OpenAICompatibleRuntimeConfig, SuperGrokRuntime,
+    SuperGrokRuntimeConfig, VertexAiRuntime, VertexAiRuntimeConfig,
 };
 use galaxy_bedrock_model_catalog::model_metadata;
 use sha2::{Digest, Sha256};
@@ -465,6 +465,14 @@ pub(crate) async fn provider_runtime_for_request(
                     max_output_tokens,
                 })
                 .with_credential_resolver(crate::ai::chatgpt_auth::credential_resolver()),
+            ),
+            OpenAIProviderKind::SuperGrok => Arc::new(
+                SuperGrokRuntime::new(SuperGrokRuntimeConfig {
+                    model,
+                    reasoning_effort: config.reasoning_effort,
+                    max_output_tokens,
+                })
+                .with_credential_resolver(crate::ai::supergrok_auth::credential_resolver()),
             ),
             OpenAIProviderKind::Anthropic => {
                 let credential = config.api_key.unwrap_or_default();

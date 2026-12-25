@@ -15,6 +15,7 @@ Open **Settings → Providers**, choose the provider type, enter its connection 
 | OpenAI | API key and API base URL; the wizard defaults to `https://api.openai.com/v1` | Galaxy's direct-provider runtime and tools |
 | LiteLLM / compatible gateway | The gateway's OpenAI-compatible base URL and any required credential | Galaxy's direct-provider runtime and tools |
 | ChatGPT subscription | The in-app ChatGPT authentication flow | Galaxy's native subscription transport and tools |
+| xAI SuperGrok subscription | xAI device sign-in in the browser, using a short code shown in Galaxy | Galaxy's native SuperGrok subscription transport and tools |
 | Anthropic API | Anthropic API credentials | Galaxy's native Messages transport and tools |
 | Google Gemini | A Gemini API key | Galaxy's native Gemini runtime and tools |
 | Google Vertex AI | A Google Cloud project, location, and Application Default Credentials | Galaxy's native Vertex AI runtime and tools |

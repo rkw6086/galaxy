@@ -729,6 +729,7 @@ impl LLMPreferences {
             {
                 me.refresh_authed_models(ctx);
                 me.refresh_chatgpt_subscription_models(ctx);
+                me.refresh_supergrok_models(ctx);
             }
         });
 
@@ -740,6 +741,7 @@ impl LLMPreferences {
             if let AuthManagerEvent::AuthComplete = event {
                 me.refresh_authed_models(ctx);
                 me.refresh_chatgpt_subscription_models(ctx);
+                me.refresh_supergrok_models(ctx);
             }
         });
 
@@ -759,6 +761,27 @@ impl LLMPreferences {
                         super::chatgpt_auth::ChatGPTAuthState::Connected
                     ) {
                         me.refresh_chatgpt_subscription_models(ctx);
+                    }
+                },
+            );
+        }
+
+        #[cfg(not(target_family = "wasm"))]
+        if ctx
+            .try_get_singleton_model_as_ref::<super::supergrok_auth::SuperGrokAuthModel>()
+            .is_some()
+        {
+            ctx.subscribe_to_model(
+                &super::supergrok_auth::SuperGrokAuthModel::handle(ctx),
+                |me, _, event, ctx| {
+                    if matches!(
+                        event,
+                        super::supergrok_auth::SuperGrokAuthModelEvent::StateChanged
+                    ) && matches!(
+                        super::supergrok_auth::SuperGrokAuthModel::as_ref(ctx).state(),
+                        super::supergrok_auth::SuperGrokAuthState::Connected
+                    ) {
+                        me.refresh_supergrok_models(ctx);
                     }
                 },
             );
@@ -931,6 +954,7 @@ impl LLMPreferences {
             me.refresh_changed_catalog_connections(ctx);
             me.refresh_chatgpt_subscription_models(ctx);
             me.schedule_chatgpt_subscription_model_refresh(ctx);
+            me.refresh_supergrok_models(ctx);
         }
 
         me
@@ -1403,7 +1427,9 @@ impl LLMPreferences {
                             .project_id
                             .as_deref()
                             .is_none_or(|project| project.trim().is_empty()),
-                        OpenAIProviderKind::ChatGPTSubscription => false,
+                        OpenAIProviderKind::ChatGPTSubscription | OpenAIProviderKind::SuperGrok => {
+                            false
+                        }
                     };
                     if missing_credentials || provider.models.is_empty() {
                         return None;
@@ -1989,8 +2015,10 @@ impl LLMPreferences {
         else {
             return;
         };
-        if provider.kind != OpenAIProviderKind::ChatGPTSubscription
-            && provider.base_url.trim().is_empty()
+        if !matches!(
+            provider.kind,
+            OpenAIProviderKind::ChatGPTSubscription | OpenAIProviderKind::SuperGrok
+        ) && provider.base_url.trim().is_empty()
         {
             return;
         }
@@ -2040,7 +2068,8 @@ impl LLMPreferences {
                         OpenAIProviderKind::OpenAI
                         | OpenAIProviderKind::Anthropic
                         | OpenAIProviderKind::Gemini
-                        | OpenAIProviderKind::VertexAI => {
+                        | OpenAIProviderKind::VertexAI
+                        | OpenAIProviderKind::SuperGrok => {
                             merge_discovered_provider_models(&provider.models, discovered_models)
                         }
                     };
@@ -2062,6 +2091,9 @@ impl LLMPreferences {
     ) -> Result<Vec<OpenAIModelConfig>, String> {
         if provider.kind == OpenAIProviderKind::ChatGPTSubscription {
             return Self::discover_chatgpt_subscription_models().await;
+        }
+        if provider.kind == OpenAIProviderKind::SuperGrok {
+            return crate::ai::supergrok_auth::discover_models().await;
         }
 
         let native_models = match provider.kind {
@@ -2106,6 +2138,9 @@ impl LLMPreferences {
             OpenAIProviderKind::OpenAI | OpenAIProviderKind::LiteLLM => None,
             OpenAIProviderKind::ChatGPTSubscription => {
                 unreachable!("ChatGPT subscription discovery is handled before native discovery")
+            }
+            OpenAIProviderKind::SuperGrok => {
+                unreachable!("SuperGrok discovery is handled before native discovery")
             }
         };
 
@@ -2199,6 +2234,63 @@ impl LLMPreferences {
                             report_error!(
                                 err.context("Failed to persist ChatGPT subscription models")
                             );
+                        }
+                    }
+                });
+
+                me.inject_openai_models(ctx);
+                me.ensure_default_model_present();
+                ctx.emit(LLMPreferencesEvent::UpdatedAvailableLLMs);
+            },
+        );
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn refresh_supergrok_models(&mut self, ctx: &mut ModelContext<Self>) {
+        let settings = AISettings::as_ref(ctx);
+        if !settings.is_openai_provider_enabled()
+            || !settings
+                .openai_providers
+                .value()
+                .iter()
+                .any(|provider| provider.enabled && provider.kind == OpenAIProviderKind::SuperGrok)
+        {
+            return;
+        }
+
+        let _ = ctx.spawn(
+            async { crate::ai::supergrok_auth::discover_models().await },
+            |me, result, ctx| {
+                let discovered_models = match result {
+                    Ok(models) => models,
+                    Err(error) => {
+                        log::warn!(
+                            "[supergrok/models] Failed to refresh SuperGrok models: {error}"
+                        );
+                        return;
+                    }
+                };
+
+                if discovered_models.is_empty() {
+                    return;
+                }
+
+                AISettings::handle(ctx).update(ctx, |settings, ctx| {
+                    let mut providers = settings.openai_providers.value().clone();
+                    let mut changed = false;
+                    for provider in &mut providers {
+                        if provider.kind != OpenAIProviderKind::SuperGrok {
+                            continue;
+                        }
+                        provider.models = merge_discovered_provider_models(
+                            &provider.models,
+                            discovered_models.clone(),
+                        );
+                        changed = true;
+                    }
+                    if changed {
+                        if let Err(err) = settings.openai_providers.set_value(providers, ctx) {
+                            report_error!(err.context("Failed to persist SuperGrok models"));
                         }
                     }
                 });
