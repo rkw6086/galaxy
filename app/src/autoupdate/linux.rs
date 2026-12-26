@@ -21,6 +21,7 @@ lazy_static::lazy_static! {
     /// the relaunch logic.
     static ref CURRENT_EXE: std::io::Result<PathBuf> = std::env::current_exe();
     static ref GALAXY_PACKAGE: parking_lot::Mutex<Option<Arc<GalaxyPackage>>> = parking_lot::Mutex::new(None);
+    static ref LINUX_INSTALL_KIND: parking_lot::Mutex<Option<LinuxInstallKind>> = parking_lot::Mutex::new(None);
 }
 
 struct GalaxyPackage {
@@ -113,31 +114,53 @@ pub(crate) fn linux_manual_update_reason(kind: LinuxInstallKind) -> &'static str
     }
 }
 
-fn package_is_installed() -> bool {
-    command::blocking::Command::new("/usr/bin/dpkg-query")
+async fn package_is_installed() -> bool {
+    command::r#async::Command::new("/usr/bin/dpkg-query")
         .args(["--show", "--showformat=${db:Status-Status}", "galaxy-oss"])
         .output()
+        .await
         .is_ok_and(|output| output.status.success() && output.stdout == b"installed")
 }
 
-pub(crate) fn current_linux_install_kind() -> LinuxInstallKind {
-    classify_linux_install(
+fn packaged_executable_path() -> bool {
+    CURRENT_EXE
+        .as_ref()
+        .is_ok_and(|path| path == Path::new(PACKAGED_EXECUTABLE))
+}
+
+pub(crate) fn uses_portable_update_asset_for(kind: LinuxInstallKind) -> bool {
+    match kind {
+        LinuxInstallKind::Portable | LinuxInstallKind::UnexpectedExecutablePath => true,
+        LinuxInstallKind::PackageReady
+        | LinuxInstallKind::MissingPkexec
+        | LinuxInstallKind::MissingAptGet
+        | LinuxInstallKind::PackageNotRegistered => false,
+    }
+}
+
+pub(crate) async fn refresh_linux_install_kind() -> LinuxInstallKind {
+    let kind = classify_linux_install(
         CURRENT_EXE.as_ref().ok().map(PathBuf::as_path),
         Path::new("/usr/bin/pkexec").is_file(),
         Path::new("/usr/bin/apt-get").is_file(),
-        package_is_installed(),
-    )
+        package_is_installed().await,
+    );
+    *LINUX_INSTALL_KIND.lock() = Some(kind);
+    kind
+}
+
+pub(crate) fn cached_linux_install_kind() -> Option<LinuxInstallKind> {
+    *LINUX_INSTALL_KIND.lock()
 }
 
 pub(crate) fn uses_portable_update_asset() -> bool {
-    !CURRENT_EXE
-        .as_ref()
-        .is_ok_and(|path| path == Path::new(PACKAGED_EXECUTABLE))
-        || !package_is_installed()
+    cached_linux_install_kind()
+        .map(uses_portable_update_asset_for)
+        .unwrap_or_else(|| !packaged_executable_path())
 }
 
 pub(crate) fn can_retry_package_download() -> bool {
-    current_linux_install_kind() == LinuxInstallKind::PackageReady
+    cached_linux_install_kind() == Some(LinuxInstallKind::PackageReady)
 }
 
 pub(super) fn staged_package_available() -> bool {
@@ -145,7 +168,16 @@ pub(super) fn staged_package_available() -> bool {
 }
 
 pub(crate) fn debug_install_summary() -> String {
-    let kind = current_linux_install_kind();
+    let package_installed = command::blocking::Command::new("/usr/bin/dpkg-query")
+        .args(["--show", "--showformat=${db:Status-Status}", "galaxy-oss"])
+        .output()
+        .is_ok_and(|output| output.status.success() && output.stdout == b"installed");
+    let kind = classify_linux_install(
+        CURRENT_EXE.as_ref().ok().map(PathBuf::as_path),
+        Path::new("/usr/bin/pkexec").is_file(),
+        Path::new("/usr/bin/apt-get").is_file(),
+        package_installed,
+    );
     format!("{kind:?}: {}", linux_manual_update_reason(kind))
 }
 
@@ -160,7 +192,7 @@ fn create_update_directory() -> std::io::Result<tempfile::TempDir> {
 
 async fn supports_galaxy_package_install() -> bool {
     // A portable installation must not silently install a second system copy.
-    current_linux_install_kind() == LinuxInstallKind::PackageReady
+    refresh_linux_install_kind().await == LinuxInstallKind::PackageReady
 }
 
 pub(super) async fn download_update_and_cleanup(
@@ -170,9 +202,10 @@ pub(super) async fn download_update_and_cleanup(
     progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
     if let Some(update) = &version_info.galaxy_update {
-        if !update.asset_name.ends_with("_amd64.deb") || !supports_galaxy_package_install().await {
+        let kind = refresh_linux_install_kind().await;
+        if !update.asset_name.ends_with("_amd64.deb") || kind != LinuxInstallKind::PackageReady {
             return Ok(DownloadReady::NeedsAuthorization {
-                reason: linux_manual_update_reason(current_linux_install_kind()).to_owned(),
+                reason: linux_manual_update_reason(kind).to_owned(),
             });
         }
         let directory = create_update_directory()?;

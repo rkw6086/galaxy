@@ -586,6 +586,97 @@ fn cooldown_check_error_is_not_worded_as_a_failure() {
 }
 
 #[test]
+fn later_no_update_clears_manual_update_stage() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let autoupdate_state = initialize_app(&mut app);
+
+        app.update_model(&autoupdate_state, |autoupdate, ctx| {
+            ChannelState::set_app_version(Some("4.1.0"));
+            autoupdate.stage = AutoupdateStage::UnableToUpdateToNewVersion {
+                new_version: make_version_info("4.1.0", false),
+            };
+            autoupdate.manual_update_required = true;
+            autoupdate.dialog_version = Some(make_version_info("4.1.0", false));
+            autoupdate.on_update_check_complete(
+                RequestType::ManualCheck,
+                "check".to_owned(),
+                Ok(make_version_info("4.1.0", false)),
+                false,
+                ctx,
+            );
+            assert_eq!(autoupdate.stage, AutoupdateStage::NoUpdateAvailable);
+            assert!(!autoupdate.manual_update_required);
+        });
+    });
+}
+
+#[test]
+fn detection_does_not_open_the_update_dialog() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let autoupdate_state = initialize_app(&mut app);
+
+        app.update_model(&autoupdate_state, |autoupdate, ctx| {
+            autoupdate.offer_update_dialog(
+                &make_version_info("4.1.0", false),
+                RequestType::Poll,
+                ctx,
+            );
+            assert!(!autoupdate.has_pending_dialog());
+            assert!(!autoupdate.quiet_notice_visible());
+            autoupdate.stage = AutoupdateStage::UpdateReady {
+                new_version: make_version_info("4.1.0", false),
+                update_id: "ready".to_owned(),
+            };
+            autoupdate.dialog_version = Some(make_version_info("4.1.0", false));
+            assert!(autoupdate.quiet_notice_visible());
+            autoupdate.request_update_dialog(ctx);
+            assert!(autoupdate.has_pending_dialog());
+        });
+    });
+}
+
+#[test]
+fn skipped_version_hides_automatic_notice_until_manual_check() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let autoupdate_state = initialize_app(&mut app);
+
+        app.update_model(&autoupdate_state, |autoupdate, _ctx| {
+            let mut version = make_version_info("4.1.0", false);
+            version.galaxy_update = Some(::channel_versions::GalaxyUpdate {
+                channel: "release".to_owned(),
+                tag: "4.1.0".to_owned(),
+                release_id: 1,
+                source_commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+                build_id: None,
+                artifact_identity: "4.1.0".to_owned(),
+                manifest: Vec::new(),
+                signature: Vec::new(),
+                asset_id: 1,
+                asset_name: "Galaxy.deb".to_owned(),
+                asset_size: 1,
+                asset_sha256: "00".repeat(32),
+                asset_url: "https://github.com/rkw6086/galaxy/releases/download/1/Galaxy.deb"
+                    .to_owned(),
+            });
+            autoupdate.dialog_version = Some(version.clone());
+            autoupdate.skipped_version = Some("stable:4.1.0".to_owned());
+            autoupdate.stage = AutoupdateStage::UpdateReady {
+                new_version: version,
+                update_id: "ready".to_owned(),
+            };
+            autoupdate.reveal_skipped_offer = false;
+            assert!(!autoupdate.quiet_notice_visible());
+            autoupdate.reveal_skipped_offer = true;
+            assert!(autoupdate.quiet_notice_visible());
+            assert!(autoupdate.skipped_current_offer());
+        });
+    });
+}
+
+#[test]
 fn test_should_update() {
     App::test((), |mut app| async move {
         app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));

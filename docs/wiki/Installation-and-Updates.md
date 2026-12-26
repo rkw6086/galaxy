@@ -83,7 +83,7 @@ The complete checksum manifest covers multiple platforms and the update metadata
 
 ## Update Galaxy
 
-Official builds show a dialog when an update is available. It shows download progress and release notes, then offers installation once the package is verified. Choose **Later** to keep working while the download continues. Reopen it under **Settings → About → View update details**, or select **Check for updates** to check manually.
+Official builds check for updates and download a verified package in the background. Galaxy does not open a blocking dialog when an update is merely detected. After the package is verified, or when this copy needs a manual download, a quiet banner offers **View update**. Open the same details from **Settings → About → View update details**. The details view shows release notes inside Galaxy when they are available, with **Open on GitHub** as a fallback. **Skip this version** hides automatic notices for that stable version or Beta commit until a newer one is published. **Check for updates** still shows a skipped update and lets you install it.
 
 A manual check within five minutes of the previous check reuses the last signed result after validating it again. That result is shown as up to date or as the available update. The five-minute window does not contact GitHub again, and it is not reported as a failed update. GitHub rate limits still apply when a new request is required.
 

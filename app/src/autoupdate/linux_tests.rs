@@ -52,6 +52,16 @@ fn linux_install_kind_explains_portable_and_missing_pkexec() {
 }
 
 #[test]
+fn packaged_path_without_dpkg_registration_offers_the_deb() {
+    let packaged = Path::new("/opt/galaxy/galaxy-oss/galaxy-oss");
+    let kind = classify_linux_install(Some(packaged), true, true, false);
+    assert_eq!(kind, LinuxInstallKind::PackageNotRegistered);
+    assert!(linux_manual_update_reason(kind).contains(".deb"));
+    assert!(!uses_portable_update_asset_for(kind));
+    assert!(uses_portable_update_asset_for(LinuxInstallKind::Portable));
+}
+
+#[test]
 fn test_repo_name() {
     assert_eq!(repo_name(Channel::Dev), "warpdotdev-dev");
     assert_eq!(repo_name(Channel::Stable), "warpdotdev");

@@ -1,10 +1,11 @@
 use byte_unit::{Byte, UnitType};
 use galaxyui::elements::{
     Align, ConstrainedBox, Container, CornerRadius, Element, Flex, FormattedTextElement,
-    ParentElement, Percentage, Radius, Rect,
+    HighlightedHyperlink, ParentElement, Percentage, Radius, Rect,
 };
 use galaxyui::fonts::Weight;
 use galaxyui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext};
+use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use ui_components::{button, Component as _, Options as _};
 
 use crate::appearance::Appearance;
@@ -12,11 +13,24 @@ use crate::autoupdate::{github, AutoupdateStage, AutoupdateState, AutoupdateStat
 use crate::modal::ModalAction;
 use crate::workspace::WorkspaceAction;
 
-#[derive(Default)]
 pub(super) struct UpdateDialog {
     primary: button::Button,
     release: button::Button,
+    skip: button::Button,
     later: button::Button,
+    notes_link: HighlightedHyperlink,
+}
+
+impl Default for UpdateDialog {
+    fn default() -> Self {
+        Self {
+            primary: Default::default(),
+            release: Default::default(),
+            skip: Default::default(),
+            later: Default::default(),
+            notes_link: Default::default(),
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -24,6 +38,7 @@ pub(super) enum UpdateDialogAction {
     Apply,
     RetryDownload,
     OpenRelease,
+    Skip,
     Later,
 }
 
@@ -66,6 +81,9 @@ impl TypedActionView for UpdateDialog {
                     github::release_page(state.dialog_version())
                 };
                 ctx.open_url(&url);
+            }
+            UpdateDialogAction::Skip => {
+                ctx.dispatch_typed_action_deferred(WorkspaceAction::SkipUpdateVersion)
             }
             UpdateDialogAction::Later => ctx.dispatch_typed_action_deferred(ModalAction::Close),
         }
@@ -138,6 +156,35 @@ impl View for UpdateDialog {
             }
         }
 
+        if let Some(notes) = state.release_notes() {
+            let formatted = markdown_parser::parse_markdown(notes).unwrap_or_else(|_| {
+                FormattedText::new([FormattedTextLine::Line(vec![
+                    FormattedTextFragment::plain_text(notes),
+                ])])
+            });
+            body.add_child(
+                FormattedTextElement::new(
+                    formatted,
+                    appearance.ui_font_size(),
+                    appearance.ui_font_family(),
+                    appearance.ui_font_family(),
+                    theme.active_ui_text_color().into(),
+                    self.notes_link.clone(),
+                )
+                .finish(),
+            );
+        } else if state.release_notes_unavailable() {
+            body.add_child(
+                FormattedTextElement::from_str(
+                    "Release notes are unavailable. Open the release on GitHub to read them.",
+                    appearance.ui_font_family(),
+                    13.,
+                )
+                .with_color(theme.nonactive_ui_text_color().into_solid())
+                .finish(),
+            );
+        }
+
         let primary = match state.stage() {
             AutoupdateStage::DownloadingUpdate => Some(("Install and restart", None)),
             AutoupdateStage::UpdateReady { .. } => {
@@ -166,20 +213,27 @@ impl View for UpdateDialog {
                 action,
             ));
         }
-        let (release_label, release_theme): (_, &dyn button::Theme) = if needs_manual_download {
-            ("Download from GitHub", &button::themes::Primary)
-        } else if state.can_retry_dialog_download() {
-            ("Downloads & notes", &button::themes::Secondary)
+        let release_label = if needs_manual_download {
+            "Download from GitHub"
         } else {
-            ("Release notes", &button::themes::Secondary)
+            "Open on GitHub"
         };
         actions.add_child(render_button(
             &self.release,
             appearance,
             release_label,
-            release_theme,
+            &button::themes::Secondary,
             Some(UpdateDialogAction::OpenRelease),
         ));
+        if state.dialog_version().is_some() {
+            actions.add_child(render_button(
+                &self.skip,
+                appearance,
+                "Skip this version",
+                &button::themes::Secondary,
+                Some(UpdateDialogAction::Skip),
+            ));
+        }
         actions.add_child(render_button(
             &self.later,
             appearance,

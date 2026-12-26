@@ -128,6 +128,11 @@ pub struct AutoupdateState {
     polling_started: bool,
     last_check_error: Option<String>,
     checked_successfully: bool,
+    skipped_version: Option<String>,
+    /// A manual check can show a skipped update again.
+    reveal_skipped_offer: bool,
+    release_notes: Option<String>,
+    release_notes_unavailable: bool,
 }
 
 impl AutoupdateState {
@@ -145,6 +150,10 @@ impl AutoupdateState {
             polling_started: false,
             last_check_error: None,
             checked_successfully: false,
+            skipped_version: github::read_skipped_version(),
+            reveal_skipped_offer: false,
+            release_notes: None,
+            release_notes_unavailable: false,
         }
     }
 
@@ -306,6 +315,8 @@ impl AutoupdateState {
                     channel.local_control_channel_name()
                 );
                 let version = if github::is_galaxy_updater() {
+                    #[cfg(target_os = "linux")]
+                    linux::refresh_linux_install_kind().await;
                     github::fetch_version(request_type == RequestType::ManualCheck).await
                 } else {
                     fetch_version(&channel, is_daily, &update_id, server_api)
@@ -460,21 +471,81 @@ impl AutoupdateState {
         if !github::is_galaxy_updater() {
             return;
         }
-        let Some(update) = &version.galaxy_update else {
+        if version.galaxy_update.is_none() {
+            return;
+        }
+        self.dialog_version = Some(version.clone());
+        self.reveal_skipped_offer = request == RequestType::ManualCheck;
+        // Detection stays quiet. The dialog opens only when the user asks for details.
+        self.fetch_release_notes(version, ctx);
+    }
+
+    pub fn skipped_current_offer(&self) -> bool {
+        self.dialog_version
+            .as_ref()
+            .zip(self.skipped_version.as_deref())
+            .is_some_and(|(version, skipped)| github::skipped_matches(skipped, version))
+    }
+
+    pub fn quiet_notice_visible(&self) -> bool {
+        if self.skipped_current_offer() && !self.reveal_skipped_offer {
+            return false;
+        }
+        matches!(
+            self.stage,
+            AutoupdateStage::UpdateReady { .. }
+                | AutoupdateStage::UpdatedPendingRestart { .. }
+                | AutoupdateStage::UnableToUpdateToNewVersion { .. }
+        )
+    }
+
+    pub fn release_notes(&self) -> Option<&str> {
+        self.release_notes.as_deref()
+    }
+
+    pub fn release_notes_unavailable(&self) -> bool {
+        self.release_notes_unavailable
+    }
+
+    fn fetch_release_notes(&mut self, version: &VersionInfo, ctx: &mut ModelContext<Self>) {
+        if !github::is_galaxy_updater() {
+            return;
+        }
+        self.release_notes = None;
+        self.release_notes_unavailable = false;
+        let version = version.clone();
+        ctx.spawn(
+            async move { github::fetch_release_notes(&version).await },
+            |me, result, ctx| {
+                match result {
+                    Ok(notes) if !notes.is_empty() => {
+                        me.release_notes = Some(notes);
+                        me.release_notes_unavailable = false;
+                    }
+                    _ => {
+                        me.release_notes = None;
+                        me.release_notes_unavailable = true;
+                    }
+                }
+                ctx.notify();
+            },
+        );
+    }
+
+    pub fn skip_offered_version(&mut self, ctx: &mut ModelContext<Self>) {
+        let Some(version) = self.dialog_version.clone() else {
             return;
         };
-        let already_offered = self
-            .dialog_version
-            .as_ref()
-            .and_then(|v| v.galaxy_update.as_ref())
-            .is_some_and(|previous| {
-                previous.tag == update.tag
-                    && (update.channel != "beta" || previous.source_commit == update.source_commit)
-            });
-        self.dialog_version = Some(version.clone());
-        if !already_offered || request == RequestType::ManualCheck {
-            self.request_update_dialog(ctx);
+        let Some(key) = github::skip_key(&version) else {
+            return;
+        };
+        if let Err(error) = github::write_skipped_version(&key) {
+            log::warn!("Could not persist skipped Galaxy update: {error:#}");
         }
+        self.skipped_version = Some(key);
+        self.reveal_skipped_offer = false;
+        self.dialog_pending = false;
+        ctx.notify();
     }
 
     pub fn request_update_dialog(&mut self, ctx: &mut ModelContext<Self>) {
@@ -533,6 +604,11 @@ impl AutoupdateState {
                     "{} is ready to install and restart.",
                     update_version_label(new_version)
                 );
+                let ready = if self.skipped_current_offer() {
+                    format!("{ready} This version was skipped.")
+                } else {
+                    ready
+                };
                 match &self.last_check_error {
                     Some(error) => format!("{ready} {error}"),
                     None => ready,
@@ -593,6 +669,25 @@ impl AutoupdateState {
         }
 
         let update_available = version.and_then(|version| self.assess_update(version, update_id));
+        if request_type != RequestType::ManualCheck {
+            if let Ok(
+                UpdateReady::CanDownload { new_version, .. } | UpdateReady::Yes { new_version, .. },
+            ) = &update_available
+            {
+                if self
+                    .skipped_version
+                    .as_deref()
+                    .is_some_and(|skipped| github::skipped_matches(skipped, new_version))
+                {
+                    self.dialog_version = None;
+                    self.dialog_pending = false;
+                    self.reveal_skipped_offer = false;
+                    self.stage = AutoupdateStage::NoUpdateAvailable;
+                    self.on_check_complete(Ok(UpdateReady::No), request_type, ctx);
+                    return;
+                }
+            }
+        }
         match &update_available {
             Ok(UpdateReady::CanDownload {
                 new_version,
@@ -634,24 +729,16 @@ impl AutoupdateState {
                 ctx.emit(AutoupdateStateEvent::UpdateAvailable);
             }
             Ok(UpdateReady::No) => {
-                if github::is_galaxy_updater()
-                    && !matches!(
-                        self.stage,
-                        AutoupdateStage::UnableToUpdateToNewVersion { .. }
-                    )
-                {
-                    self.dialog_version = None;
-                    self.dialog_pending = false;
-                    self.downloaded_update = None;
-                    self.manual_update_required = false;
-                }
-                if !matches!(
-                    self.stage,
-                    AutoupdateStage::UnableToUpdateToNewVersion { .. }
-                ) {
-                    self.stage = AutoupdateStage::NoUpdateAvailable;
-                    log::info!("No update available");
-                }
+                self.dialog_version = None;
+                self.dialog_pending = false;
+                self.downloaded_update = None;
+                self.manual_update_required = false;
+                self.reveal_skipped_offer = false;
+                self.stage = AutoupdateStage::NoUpdateAvailable;
+                log::info!("No update available");
+            }
+            Ok(UpdateReady::ManualRequired { .. }) => {
+                // Download completion reports this after entering the manual-update stage.
             }
             Err(ref e) => {
                 // We commonly get errors as the autoupdate code runs when a laptop wakes up
@@ -767,8 +854,10 @@ impl AutoupdateState {
                 send_telemetry_from_ctx!(TelemetryEvent::UnableToAutoUpdateToNewVersion, ctx);
                 self.manual_update_required = true;
                 self.last_check_error = Some(reason);
-                self.stage = AutoupdateStage::UnableToUpdateToNewVersion { new_version };
-                Ok(UpdateReady::No)
+                self.stage = AutoupdateStage::UnableToUpdateToNewVersion {
+                    new_version: new_version.clone(),
+                };
+                Ok(UpdateReady::ManualRequired { new_version })
             }
             Ok(DownloadReady::No) => {
                 log::info!("Could not download a newer version");
@@ -1042,6 +1131,11 @@ pub enum UpdateReady {
     },
     /// There is no update available.
     No,
+    /// An update exists, but this copy cannot install it automatically.
+    ManualRequired {
+        /// The available version that must be installed manually.
+        new_version: VersionInfo,
+    },
 }
 
 /// Set of results from downloading an update.

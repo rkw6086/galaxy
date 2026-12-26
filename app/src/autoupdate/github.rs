@@ -30,6 +30,7 @@ const MANUAL_INTERVAL: i64 = 5 * 60;
 pub(super) const CHECK_COOLDOWN_MESSAGE: &str =
     "Galaxy checked for updates recently. The last signed result is still current.";
 static CHECK_LOCK: futures::lock::Mutex<()> = futures::lock::Mutex::new(());
+static RELEASE_NOTES: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
 lazy_static! {
     static ref SOURCE: Regex = Regex::new(r"^[0-9a-f]{40}$").unwrap();
@@ -130,6 +131,98 @@ pub fn release_page(version: Option<&VersionInfo>) -> String {
     } else {
         format!("{RELEASES}/latest")
     }
+}
+
+pub fn skip_key(version: &VersionInfo) -> Option<String> {
+    let update = version.galaxy_update.as_ref()?;
+    if update.channel == "beta" {
+        Some(format!("beta:{}", update.source_commit))
+    } else {
+        Some(format!("stable:{}", version.version))
+    }
+}
+
+pub fn skipped_matches(skipped: &str, version: &VersionInfo) -> bool {
+    skip_key(version).as_deref() == Some(skipped)
+}
+
+fn skip_path() -> Result<std::path::PathBuf> {
+    Ok(cache_directory()?.join("skipped.json"))
+}
+
+pub fn read_skipped_version() -> Option<String> {
+    read_skipped_version_from(&skip_path().ok()?)
+}
+
+pub fn read_skipped_version_from(path: &Path) -> Option<String> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 4096 {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    value
+        .get("skipped")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn write_skipped_version(key: &str) -> Result<()> {
+    write_skipped_version_to(&skip_path()?, key)
+}
+
+pub fn write_skipped_version_to(path: &Path, key: &str) -> Result<()> {
+    let parent = path.parent().context("Skipped update path has no parent")?;
+    std::fs::create_dir_all(parent)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(
+        temporary.as_file_mut(),
+        &serde_json::json!({ "skipped": key }),
+    )?;
+    temporary.as_file_mut().sync_all()?;
+    temporary.persist(path)?;
+    Ok(())
+}
+
+pub fn sanitize_release_notes(body: &str) -> String {
+    body.lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            !(trimmed.starts_with("<!-- galaxy-") && trimmed.ends_with("-->"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
+pub async fn fetch_release_notes(version: &VersionInfo) -> Result<String> {
+    ensure!(
+        is_galaxy_updater(),
+        "Release notes are available in installed Galaxy release builds."
+    );
+    let update = version
+        .galaxy_update
+        .as_ref()
+        .context("Galaxy update identity is unavailable")?;
+    validate_update(update)?;
+    if let Ok(cache) = RELEASE_NOTES.lock() {
+        if let Some((tag, notes)) = cache.as_ref() {
+            if tag == &update.tag {
+                return Ok(notes.clone());
+            }
+        }
+    }
+    let release = current_release(&client()?).await?;
+    ensure!(
+        release.tag_name == update.tag,
+        "Release notes belong to another update."
+    );
+    let notes = sanitize_release_notes(release.body.as_deref().unwrap_or(""));
+    if let Ok(mut cache) = RELEASE_NOTES.lock() {
+        *cache = Some((release.tag_name, notes.clone()));
+    }
+    Ok(notes)
 }
 
 /// Direct download of the signed package that matches this installation.
@@ -670,6 +763,16 @@ async fn fetch_from_github(client: &Client) -> Result<VersionInfo> {
         asset_sha256: selected.sha256.clone(),
         asset_url: selected_asset.browser_download_url.clone(),
     });
+    if let Ok(mut cache) = RELEASE_NOTES.lock() {
+        *cache = Some((
+            version_info
+                .galaxy_update
+                .as_ref()
+                .map(|update| update.tag.clone())
+                .unwrap_or_default(),
+            sanitize_release_notes(body),
+        ));
+    }
     Ok(version_info)
 }
 
