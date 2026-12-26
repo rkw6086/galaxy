@@ -8,7 +8,7 @@ On a fresh desktop install, choose **Next** on the Galaxy title screen to open t
 
 The soundtrack continues through the lessons and fades out when you open the workspace. Choose **Mute music** or **Play music** in the guide to change it.
 
-Open **Settings → Providers**, choose the provider type, enter its connection details, and use the connection test/model-discovery step. Review the discovered models, enable the ones you want, then save the connection. A useful connection name identifies the destination, such as `Work LiteLLM` or `Local server`.
+Open **Settings → Providers**. The page lists only configured connections. If none are configured, choose **+ Add provider**. The add and edit flows open a modal: choose the provider from the dropdown, enter details or sign in, test the connection, then finish. The modal does not include a Models step. After it closes, the provider panel shows that connection's models. Expand a panel to refresh models, edit, or delete the connection. Each model has its own on/off switch, and **Toggle all** turns every model from that connection on or off together. If only some models are on, the control reads **Some models on**. A configured provider stays enabled; delete it to remove it. Turning every model off is allowed. If the selected or default model is turned off, Galaxy uses another enabled model when one is available, or the no-provider fallback if none remain. Editing ChatGPT, SuperGrok, or Claude Code Subscription shows **Re-connect** so you can sign in again or keep the existing sign-in and test the connection. Older settings names such as **AWS Bedrock**, **OpenAI / LiteLLM**, **Models**, and **Agent runtimes** open this same page. A useful connection name identifies the destination, such as `Work LiteLLM` or `Local server`.
 
 | Connection | What Galaxy needs | Execution ownership |
 | --- | --- | --- |
@@ -16,7 +16,8 @@ Open **Settings → Providers**, choose the provider type, enter its connection 
 | LiteLLM / compatible gateway | The gateway's OpenAI-compatible base URL and any required credential | Galaxy's direct-provider runtime and tools |
 | ChatGPT subscription | The in-app ChatGPT authentication flow | Galaxy's native subscription transport and tools |
 | xAI SuperGrok subscription | xAI device sign-in in the browser, using a short code shown in Galaxy | Galaxy's native SuperGrok subscription transport and tools |
-| Anthropic API | Anthropic API credentials | Galaxy's native Messages transport and tools |
+| Claude Code Subscription | Claude subscription sign-in or a setup token | Galaxy's native Messages transport and tools |
+| Anthropic API | Anthropic API key | Galaxy's native Messages transport and tools |
 | Google Gemini | A Gemini API key | Galaxy's native Gemini runtime and tools |
 | Google Vertex AI | A Google Cloud project, location, and Application Default Credentials | Galaxy's native Vertex AI runtime and tools |
 | AWS Bedrock | Configured AWS authentication, region, and available model/profile inventory | Galaxy's native Bedrock runtime and tools |
@@ -40,7 +41,7 @@ Use the connection's explicit **Test** when you need a fresh discovery/access ch
 
 ### Claude subscription and ACP
 
-Galaxy labels its direct Claude subscription-token integration **unsupported** and displays an account/access warning. Do not confuse it with an Anthropic API key or with Claude Code's own supported sign-in flow.
+Claude Code Subscription is separate from an Anthropic API key. Do not confuse either one with Claude Code's own ACP sign-in flow.
 
 For the separate **Claude Code ACP** connection, explicit setup/test may install pinned official Claude Code and ACP adapter packages into Galaxy's private per-user data directory. Normal agent launches do not download dependencies. Claude Code owns its browser sign-in, credential storage, and refresh; Galaxy does not read Claude Code's credential store.
 

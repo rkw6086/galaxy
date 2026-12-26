@@ -1923,3 +1923,55 @@ fn migrated_computer_use_reasoning_selection_survives_reconciliation() {
         });
     });
 }
+
+fn test_llm(id: &str, enabled: bool) -> LLMInfo {
+    LLMInfo {
+        display_name: id.to_string(),
+        base_model_name: id.to_string(),
+        id: id.into(),
+        reasoning_level: None,
+        reasoning_model_id: None,
+        usage_metadata: LLMUsageMetadata {
+            request_multiplier: 1,
+            credit_multiplier: None,
+        },
+        description: None,
+        disable_reason: (!enabled).then_some(DisableReason::Unavailable),
+        vision_supported: false,
+        spec: None,
+        provider: LLMProvider::OpenAI,
+        host_configs: HashMap::new(),
+        discount_percentage: None,
+        context_window: LLMContextWindow::default(),
+    }
+}
+
+#[test]
+fn turning_off_the_selected_model_falls_back_without_panicking() {
+    let selected = test_llm("selected-model", true);
+    let other = test_llm("other-model", true);
+    let models = AvailableLLMs::new(
+        "selected-model".into(),
+        vec![selected.clone(), other.clone()],
+        None,
+    )
+    .expect("usable models");
+    assert_eq!(models.default_llm_info().id.as_str(), "selected-model");
+
+    let disabled_selected = test_llm("selected-model", false);
+    let models = AvailableLLMs::new(
+        "selected-model".into(),
+        vec![disabled_selected.clone(), other.clone()],
+        None,
+    )
+    .expect("remaining enabled model");
+    assert_eq!(models.default_llm_info().id.as_str(), "other-model");
+
+    let models = AvailableLLMs::new(
+        "selected-model".into(),
+        vec![disabled_selected, test_llm("other-model", false)],
+        None,
+    )
+    .expect("disabled catalog still constructs");
+    assert_eq!(models.default_llm_info().id.as_str(), "none");
+}
