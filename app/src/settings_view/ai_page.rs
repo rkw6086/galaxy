@@ -174,11 +174,6 @@ pub enum AISubpage {
     ProviderACP,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct InlineProviderSetupState {
-    provider_type: ProviderSetupProviderType,
-}
-
 impl AISubpage {
     pub fn from_section(section: SettingsSection) -> Option<Self> {
         match section {
@@ -688,7 +683,7 @@ pub struct AISettingsPageView {
     profile_views: Vec<ViewHandle<ExecutionProfileView>>,
     add_profile_button: ViewHandle<ActionButton>,
     provider_editor: ViewHandle<ProviderConnectionEditor>,
-    inline_provider_setup: Option<InlineProviderSetupState>,
+    provider_modal: crate::modal::ModalViewState<crate::modal::Modal<ProviderConnectionEditor>>,
 
     // Custom model router views (gated on FeatureFlag::CustomModelRouters)
     #[cfg(feature = "local_fs")]
@@ -741,6 +736,12 @@ impl ProviderConnectionEditor {
             .provider_setup_body
             .update(ctx, |body, ctx| body.choose_provider(ctx));
         editor
+    }
+
+    fn enable_settings_flow(&mut self, ctx: &mut ViewContext<Self>) {
+        self.provider_setup_body.update(ctx, |body, _| {
+            body.set_settings_flow(true);
+        });
     }
 
     fn new(ctx: &mut ViewContext<Self>) -> Self {
@@ -1683,8 +1684,25 @@ impl AISettingsPageView {
         });
 
         let provider_editor = ctx.add_view(ProviderConnectionEditor::new);
+        provider_editor.update(ctx, |editor, ctx| {
+            editor.enable_settings_flow(ctx);
+        });
         ctx.subscribe_to_view(&provider_editor, |me, _, _, ctx| {
-            me.clear_inline_provider_setup(ctx);
+            me.close_provider_modal(ctx);
+        });
+        let provider_modal_body = provider_editor.clone();
+        let provider_modal = ctx.add_typed_action_view(|ctx| {
+            crate::modal::Modal::new(Some("Add provider".to_string()), provider_modal_body, ctx)
+                .with_modal_style(galaxyui::ui_components::components::UiComponentStyles {
+                    width: Some(640.),
+                    height: Some(720.),
+                    ..Default::default()
+                })
+        });
+        ctx.subscribe_to_view(&provider_modal, |me, _, event, ctx| {
+            if matches!(event, crate::modal::ModalEvent::Close) {
+                me.close_provider_modal(ctx);
+            }
         });
 
         let agent_toolbar_inline_editor = ctx.add_typed_action_view(|ctx| {
@@ -1783,7 +1801,7 @@ impl AISettingsPageView {
             profile_views,
             add_profile_button,
             provider_editor,
-            inline_provider_setup: None,
+            provider_modal: crate::modal::ModalViewState::new(provider_modal),
             #[cfg(feature = "local_fs")]
             router_views,
             #[cfg(feature = "local_fs")]
@@ -1804,34 +1822,37 @@ impl AISettingsPageView {
         ctx.notify();
     }
 
-    fn provider_section_for_kind(kind: OpenAIProviderKind) -> ProviderSetupProviderType {
-        match kind {
-            OpenAIProviderKind::OpenAI => ProviderSetupProviderType::OpenAI,
-            OpenAIProviderKind::LiteLLM => ProviderSetupProviderType::LiteLLM,
-            OpenAIProviderKind::ChatGPTSubscription => {
-                ProviderSetupProviderType::ChatGPTSubscription
-            }
-            OpenAIProviderKind::SuperGrok => ProviderSetupProviderType::SuperGrok,
-            OpenAIProviderKind::Anthropic => ProviderSetupProviderType::Anthropic,
-            // Settings groups Google connection cards under the OpenAI provider section.
-            OpenAIProviderKind::Gemini | OpenAIProviderKind::VertexAI => {
-                ProviderSetupProviderType::OpenAI
-            }
-        }
-    }
-
     fn provider_setup_body(&self, app: &AppContext) -> ViewHandle<ProviderSetupView> {
         self.provider_editor.as_ref(app).provider_setup_body.clone()
+    }
+
+    fn open_provider_modal(&mut self, title: &str, ctx: &mut ViewContext<Self>) {
+        self.provider_modal.open();
+        self.provider_modal.view.update(ctx, |modal, ctx| {
+            modal.set_title(Some(title.to_string()));
+            ctx.notify();
+        });
+        ctx.emit(AISettingsPageEvent::ShowProviderModal);
+        ctx.notify();
+    }
+
+    fn close_provider_modal(&mut self, ctx: &mut ViewContext<Self>) {
+        self.provider_modal.close();
+        self.rebuild_active_subpage(ctx);
+        ctx.emit(AISettingsPageEvent::HideProviderModal);
+    }
+
+    pub fn get_modal_content(&self) -> Option<Box<dyn galaxyui::Element>> {
+        self.provider_modal
+            .is_open()
+            .then(|| self.provider_modal.render())
     }
 
     fn begin_inline_provider_choose(&mut self, ctx: &mut ViewContext<Self>) {
         #[cfg(not(target_family = "wasm"))]
         self.provider_setup_body(ctx)
             .update(ctx, |body, ctx| body.choose_provider(ctx));
-        self.inline_provider_setup = Some(InlineProviderSetupState {
-            provider_type: ProviderSetupProviderType::OpenAI,
-        });
-        ctx.notify();
+        self.open_provider_modal("Add provider", ctx);
     }
 
     fn begin_inline_provider_create(
@@ -1841,8 +1862,7 @@ impl AISettingsPageView {
     ) {
         self.provider_setup_body(ctx)
             .update(ctx, |body, ctx| body.begin_create(provider_type, ctx));
-        self.inline_provider_setup = Some(InlineProviderSetupState { provider_type });
-        ctx.notify();
+        self.open_provider_modal("Add provider", ctx);
     }
 
     fn begin_inline_provider_edit(&mut self, provider_index: usize, ctx: &mut ViewContext<Self>) {
@@ -1854,27 +1874,17 @@ impl AISettingsPageView {
         else {
             return;
         };
-        let provider_type = Self::provider_section_for_kind(provider.kind);
         self.provider_setup_body(ctx).update(ctx, |body, ctx| {
             body.begin_edit(provider_index, provider, ctx)
         });
-        self.inline_provider_setup = Some(InlineProviderSetupState { provider_type });
-        ctx.notify();
+        self.open_provider_modal("Edit provider", ctx);
     }
 
     fn begin_inline_bedrock_setup(&mut self, ctx: &mut ViewContext<Self>) {
         let draft = BedrockProviderDraft::from_settings(ctx);
         self.provider_setup_body(ctx)
             .update(ctx, |body, ctx| body.begin_edit_bedrock(draft, ctx));
-        self.inline_provider_setup = Some(InlineProviderSetupState {
-            provider_type: ProviderSetupProviderType::Bedrock,
-        });
-        ctx.notify();
-    }
-
-    fn clear_inline_provider_setup(&mut self, ctx: &mut ViewContext<Self>) {
-        self.inline_provider_setup = None;
-        self.rebuild_active_subpage(ctx);
+        self.open_provider_modal("Edit provider", ctx);
     }
 }
 
@@ -1908,7 +1918,7 @@ impl ProviderConnectionEditor {
                     let Some(existing) = providers.get_mut(index) else {
                         return false;
                     };
-                    provider.enabled = existing.enabled;
+                    provider.enabled = true;
                     *existing = provider.clone();
                 }
                 None => providers.push(provider.clone()),
@@ -2764,6 +2774,8 @@ pub enum AISettingsPageEvent {
     OpenCustomRouterFile(PathBuf),
     OpenExecutionProfileEditor(ClientProfileId),
     SignupAnonymousUser,
+    ShowProviderModal,
+    HideProviderModal,
 }
 
 impl Entity for AISettingsPageView {
@@ -3700,7 +3712,7 @@ impl TypedActionView for AISettingsPageView {
                         report_if_error!(settings.acp_agents.set_value(Vec::new(), ctx));
                     }
                 });
-                self.clear_inline_provider_setup(ctx);
+                self.rebuild_active_subpage(ctx);
             }
             AISettingsPageAction::ToggleFileBasedMcp => {
                 AISettings::handle(ctx).update(ctx, |settings, ctx| {
@@ -6786,7 +6798,6 @@ impl ModelProviderSection {
 }
 
 struct OpenAIProviderCardState {
-    enabled_switch: SwitchStateHandle,
     toggle_all_switch: SwitchStateHandle,
     model_switches: RefCell<HashMap<String, SwitchStateHandle>>,
     model_table_state: TableStateHandle,
@@ -6814,11 +6825,8 @@ struct ExpandableProviderPanel {
 
 struct ProviderSettingsWidget {
     add_provider_button: ViewHandle<ActionButton>,
-    bedrock_enabled_toggle: SwitchStateHandle,
     bedrock_toggle_all_switch: SwitchStateHandle,
     bedrock_expand_mouse_state: MouseStateHandle,
-    type_expand_mouse_states: HashMap<String, MouseStateHandle>,
-    type_connect_buttons: HashMap<String, ViewHandle<ActionButton>>,
     bedrock_model_switches: RefCell<HashMap<String, SwitchStateHandle>>,
     bedrock_model_table_state: TableStateHandle,
     bedrock_model_table_scroll_state: ScrollStateHandle,
@@ -6836,7 +6844,6 @@ impl ProviderSettingsWidget {
             .iter()
             .enumerate()
             .map(|(index, _)| OpenAIProviderCardState {
-                enabled_switch: SwitchStateHandle::default(),
                 toggle_all_switch: SwitchStateHandle::default(),
                 model_switches: RefCell::new(HashMap::new()),
                 model_table_state: TableStateHandle::new(0, |_, _| Vec::new()),
@@ -6905,42 +6912,10 @@ impl ProviderSettingsWidget {
                     ctx.dispatch_typed_action(AISettingsPageAction::AddProvider);
                 })
         });
-        let mut type_expand_mouse_states = HashMap::new();
-        let mut type_connect_buttons = HashMap::new();
-        for (key, provider_type) in [
-            ("openai", ProviderSetupProviderType::OpenAI),
-            ("litellm", ProviderSetupProviderType::LiteLLM),
-            ("chatgpt", ProviderSetupProviderType::ChatGPTSubscription),
-            ("supergrok", ProviderSetupProviderType::SuperGrok),
-            ("anthropic", ProviderSetupProviderType::Anthropic),
-            ("gemini", ProviderSetupProviderType::Gemini),
-            ("vertex", ProviderSetupProviderType::VertexAI),
-            ("bedrock", ProviderSetupProviderType::Bedrock),
-            ("acp", ProviderSetupProviderType::Acp),
-        ] {
-            type_expand_mouse_states.insert(format!("type:{key}"), MouseStateHandle::default());
-            type_connect_buttons.insert(
-                format!("type:{key}"),
-                ctx.add_typed_action_view(move |_| {
-                    ActionButton::new("Connect", SecondaryTheme).on_click(move |ctx| {
-                        if provider_type == ProviderSetupProviderType::Bedrock {
-                            ctx.dispatch_typed_action(AISettingsPageAction::EditBedrockProvider);
-                        } else {
-                            ctx.dispatch_typed_action(AISettingsPageAction::AddOpenAIProvider(
-                                provider_type,
-                            ));
-                        }
-                    })
-                }),
-            );
-        }
         Self {
             add_provider_button,
-            bedrock_enabled_toggle: SwitchStateHandle::default(),
             bedrock_toggle_all_switch: SwitchStateHandle::default(),
             bedrock_expand_mouse_state: MouseStateHandle::default(),
-            type_expand_mouse_states,
-            type_connect_buttons,
             bedrock_model_switches: RefCell::new(HashMap::new()),
             bedrock_model_table_state: TableStateHandle::new(0, |_, _| Vec::new()),
             bedrock_model_table_scroll_state: ScrollStateHandle::default(),
@@ -6953,10 +6928,6 @@ impl ProviderSettingsWidget {
     }
 
     fn provider_status(provider: &OpenAIProviderConfig) -> String {
-        if !provider.enabled {
-            return "Disabled".to_string();
-        }
-
         let enabled_models = provider.models.iter().filter(|model| model.enabled).count();
         if enabled_models == 0 {
             "No models enabled".to_string()
@@ -6975,12 +6946,8 @@ impl ProviderSettingsWidget {
             OpenAIProviderKind::ChatGPTSubscription => "ChatGPT subscription",
             OpenAIProviderKind::SuperGrok => "SuperGrok subscription",
             OpenAIProviderKind::Anthropic => {
-                if provider
-                    .api_key
-                    .as_deref()
-                    .is_some_and(crate::ai::claude_subscription::is_subscription_credential)
-                {
-                    "Claude subscription (unsupported)"
+                if super::provider_model_toggles::anthropic_connection_is_subscription(provider) {
+                    "Claude Code Subscription"
                 } else {
                     "Anthropic API"
                 }
@@ -7193,9 +7160,6 @@ impl ProviderSettingsWidget {
             .soft_wrap(true)
             .finish()
         };
-        if !*settings.bedrock_enabled.value() {
-            return status("Enable Bedrock to use its models.");
-        }
         if preferences.bedrock_refresh_pending() {
             return status("Checking AWS model access…");
         }
@@ -7487,8 +7451,8 @@ impl ProviderSettingsWidget {
                 .borrow()
                 .contains(&format!("type:{}", Self::panel_type_key(provider)));
         let enabled_models = provider.models.iter().filter(|model| model.enabled).count();
-        let needs_attention = !provider.enabled || enabled_models == 0;
-        let connected = provider.enabled && enabled_models > 0;
+        let needs_attention = enabled_models == 0;
+        let connected = enabled_models > 0;
         let summary = format!(
             "{} · {} model{} available · {}",
             Self::provider_type(provider),
@@ -7497,35 +7461,6 @@ impl ProviderSettingsWidget {
             Self::provider_status(provider),
         );
 
-        let toggle = appearance
-            .ui_builder()
-            .switch(card_state.enabled_switch.clone())
-            .check(provider.enabled)
-            .build()
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(AISettingsPageAction::ToggleOpenAIProviderEnabled(
-                    provider_index,
-                ));
-            })
-            .finish();
-        let enablement = Flex::row()
-            .with_spacing(8.)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(toggle)
-            .with_child(
-                Text::new(
-                    if provider.enabled {
-                        "Enabled"
-                    } else {
-                        "Disabled"
-                    },
-                    appearance.ui_font_family(),
-                    CONTENT_FONT_SIZE,
-                )
-                .with_color(appearance.theme().active_ui_text_color().into())
-                .finish(),
-            )
-            .finish();
         let actions = Flex::row()
             .with_spacing(8.)
             .with_child(ChildView::new(&card_state.refresh_button).finish())
@@ -7540,24 +7475,10 @@ impl ProviderSettingsWidget {
             AISettingsPageAction::ToggleAllOpenAIProviderModels(provider_index),
             appearance,
         );
-        let mut body = Flex::column()
+        let body = Flex::column()
             .with_spacing(12.)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(actions)
-            .with_child(enablement);
-        if provider.kind == OpenAIProviderKind::Anthropic {
-            body.add_child(
-                Text::new(
-                    crate::ai::claude_subscription::SUBSCRIPTION_WARNING,
-                    appearance.ui_font_family(),
-                    CONTENT_FONT_SIZE,
-                )
-                .with_color(appearance.theme().nonactive_ui_text_color().into())
-                .soft_wrap(true)
-                .finish(),
-            );
-        }
-        let body = body
             .with_child(toggle_all)
             .with_child(self.render_openai_model_catalog(provider_index, provider, appearance))
             .finish();
@@ -7597,17 +7518,9 @@ impl ProviderSettingsWidget {
         app: &AppContext,
         view: &AISettingsPageView,
     ) -> Box<dyn Element> {
-        let toggle = appearance
-            .ui_builder()
-            .switch(self.bedrock_enabled_toggle.clone())
-            .check(enabled)
-            .build()
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(AISettingsPageAction::ToggleBedrockEnabled);
-            })
-            .finish();
+        let _ = enabled;
         let mut actions = Flex::row().with_spacing(8.);
-        if enabled && !LLMPreferences::as_ref(app).bedrock_refresh_pending() {
+        if !LLMPreferences::as_ref(app).bedrock_refresh_pending() {
             actions.add_child(ChildView::new(&self.bedrock_refresh_button).finish());
         }
         actions.add_child(ChildView::new(&self.bedrock_edit_button).finish());
@@ -7652,7 +7565,7 @@ impl ProviderSettingsWidget {
         let discovery_error = LLMPreferences::as_ref(app)
             .bedrock_discovery_error()
             .is_some();
-        let needs_attention = !enabled || enabled_models == 0 || discovery_error;
+        let needs_attention = enabled_models == 0 || discovery_error;
         let expanded = view.expanded_provider_panels.borrow().contains("bedrock")
             || view
                 .expanded_provider_panels
@@ -7662,22 +7575,6 @@ impl ProviderSettingsWidget {
             .with_spacing(12.)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(header)
-            .with_child(
-                Flex::row()
-                    .with_spacing(8.)
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_child(toggle)
-                    .with_child(
-                        Text::new(
-                            if enabled { "Enabled" } else { "Disabled" },
-                            appearance.ui_font_family(),
-                            CONTENT_FONT_SIZE,
-                        )
-                        .with_color(appearance.theme().active_ui_text_color().into())
-                        .finish(),
-                    )
-                    .finish(),
-            )
             .with_child(Self::render_toggle_all_row(
                 toggle_all_state,
                 self.bedrock_toggle_all_switch.clone(),
@@ -7690,10 +7587,7 @@ impl ProviderSettingsWidget {
             ExpandableProviderPanel {
                 title: title.to_string(),
                 subtitle: description.to_string(),
-                state_label: Self::connection_state_label(
-                    enabled && enabled_models > 0,
-                    needs_attention,
-                ),
+                state_label: Self::connection_state_label(enabled_models > 0, needs_attention),
                 expanded,
                 mouse_state: self.bedrock_expand_mouse_state.clone(),
                 panel_id: "bedrock".to_string(),
@@ -7789,15 +7683,6 @@ impl ProviderSettingsWidget {
             appearance,
         )
     }
-
-    fn render_inline_setup(appearance: &Appearance, view: &AISettingsPageView) -> Box<dyn Element> {
-        Container::new(ChildView::new(&view.provider_editor).finish())
-            .with_padding(Padding::uniform(16.))
-            .with_background(appearance.theme().surface_1())
-            .with_border(Border::all(1.).with_border_fill(appearance.theme().outline()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
-            .finish()
-    }
 }
 
 impl SettingsWidget for ProviderSettingsWidget {
@@ -7843,156 +7728,60 @@ impl SettingsWidget for ProviderSettingsWidget {
             .finish(),
         );
 
-        if view.inline_provider_setup.is_some() {
-            column.add_child(Self::render_inline_setup(appearance, view));
+        let acp_supported = cfg!(unix) && FeatureFlag::AgentClientProtocol.is_enabled();
+        let acp_providers = if acp_supported {
+            settings.configured_acp_providers()
+        } else {
+            Vec::new()
+        };
+        if super::provider_model_toggles::providers_page_is_empty(
+            providers.len(),
+            settings.bedrock_models.value().len(),
+            acp_providers.len(),
+        ) {
+            column.add_child(
+                Text::new(
+                    "No providers configured. Choose + Add provider to connect one.",
+                    appearance.ui_font_family(),
+                    CONTENT_FONT_SIZE,
+                )
+                .with_color(appearance.theme().nonactive_ui_text_color().into())
+                .soft_wrap(true)
+                .finish(),
+            );
+            return column.finish();
         }
 
         for (index, provider) in providers.iter().enumerate() {
-            column.add_child(self.render_provider_card(index, provider, appearance, view));
+            if super::provider_model_toggles::openai_provider_is_configured(provider) {
+                column.add_child(self.render_provider_card(index, provider, appearance, view));
+            }
         }
 
-        if settings.bedrock_models.value().is_empty() {
-            column.add_child(self.render_unconnected_panel(
-                "bedrock",
-                "AWS Bedrock",
-                "Use AWS Bedrock credentials and discovered Bedrock foundation models.",
-                view,
-                appearance,
-            ));
-        } else {
+        if super::provider_model_toggles::bedrock_connection_is_configured(
+            settings.bedrock_models.value().len(),
+        ) {
             column.add_child(self.render_bedrock_provider_card(
                 settings.bedrock_connection_name.value().as_str(),
                 "Use AWS credentials to access Bedrock foundation models directly.",
-                *settings.bedrock_enabled.value(),
+                true,
                 appearance,
                 app,
                 view,
             ));
         }
 
-        let acp_supported = cfg!(unix) && FeatureFlag::AgentClientProtocol.is_enabled();
-        if acp_supported {
-            let acp_providers = settings.configured_acp_providers();
-            if acp_providers.is_empty() {
-                column.add_child(self.render_unconnected_panel(
-                    "acp",
-                    "Claude Code",
-                    "Connect Claude Code with your Claude account. Setup downloads missing components and opens sign-in in your browser.",
-                    view,
-                    appearance,
-                ));
-            } else {
-                for (index, provider) in acp_providers.iter().enumerate() {
-                    column.add_child(self.render_acp_provider_card(
-                        index,
-                        provider,
-                        "Use a local session-oriented agent that owns its model, login, session, and tool loop.",
-                        appearance,
-                        view,
-                    ));
-                }
-            }
-        }
-
-        for (key, title, kind) in [
-            ("openai", "OpenAI", OpenAIProviderKind::OpenAI),
-            ("litellm", "LiteLLM", OpenAIProviderKind::LiteLLM),
-            (
-                "chatgpt",
-                "ChatGPT Subscription",
-                OpenAIProviderKind::ChatGPTSubscription,
-            ),
-            (
-                "supergrok",
-                "SuperGrok Subscription",
-                OpenAIProviderKind::SuperGrok,
-            ),
-            (
-                "anthropic",
-                "Anthropic / Claude subscription",
-                OpenAIProviderKind::Anthropic,
-            ),
-            ("gemini", "Google Gemini", OpenAIProviderKind::Gemini),
-            ("vertex", "Google Vertex AI", OpenAIProviderKind::VertexAI),
-        ] {
-            if providers.iter().any(|provider| provider.kind == kind) {
-                continue;
-            }
-            column.add_child(self.render_unconnected_panel(
-                key,
-                title,
-                Self::empty_message_for_kind(kind),
-                view,
+        for (index, provider) in acp_providers.iter().enumerate() {
+            column.add_child(self.render_acp_provider_card(
+                index,
+                provider,
+                "Use a local session-oriented agent that owns its model, login, session, and tool loop.",
                 appearance,
+                view,
             ));
         }
 
         column.finish()
-    }
-}
-
-impl ProviderSettingsWidget {
-    fn empty_message_for_kind(kind: OpenAIProviderKind) -> &'static str {
-        match kind {
-            OpenAIProviderKind::OpenAI => "No OpenAI provider configured.",
-            OpenAIProviderKind::LiteLLM => "No LiteLLM provider configured.",
-            OpenAIProviderKind::ChatGPTSubscription => {
-                "No ChatGPT subscription provider configured."
-            }
-            OpenAIProviderKind::SuperGrok => "No SuperGrok subscription provider configured.",
-            OpenAIProviderKind::Anthropic => "No Anthropic provider configured.",
-            OpenAIProviderKind::Gemini => "No Google Gemini provider configured.",
-            OpenAIProviderKind::VertexAI => "No Google Vertex AI provider configured.",
-        }
-    }
-
-    fn render_unconnected_panel(
-        &self,
-        key: &str,
-        title: &str,
-        description: &str,
-        view: &AISettingsPageView,
-        appearance: &Appearance,
-    ) -> Box<dyn Element> {
-        let panel_id = format!("type:{key}");
-        let expanded = view.expanded_provider_panels.borrow().contains(&panel_id)
-            || (key == "bedrock" && view.expanded_provider_panels.borrow().contains("bedrock"));
-        let mouse_state = if key == "bedrock" {
-            self.bedrock_expand_mouse_state.clone()
-        } else {
-            self.type_expand_mouse_states
-                .get(&panel_id)
-                .cloned()
-                .unwrap_or_default()
-        };
-        let body = self.type_connect_buttons.get(&panel_id).map(|button| {
-            Flex::column()
-                .with_spacing(8.)
-                .with_child(
-                    Text::new(
-                        description.to_string(),
-                        appearance.ui_font_family(),
-                        CONTENT_FONT_SIZE,
-                    )
-                    .with_color(appearance.theme().nonactive_ui_text_color().into())
-                    .soft_wrap(true)
-                    .finish(),
-                )
-                .with_child(ChildView::new(button).finish())
-                .finish()
-        });
-        Self::render_expandable_panel(
-            ExpandableProviderPanel {
-                title: title.to_string(),
-                subtitle: description.to_string(),
-                state_label: "Not connected",
-                expanded,
-                mouse_state,
-                panel_id,
-                body,
-            },
-            appearance,
-        )
     }
 }
 

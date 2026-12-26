@@ -1437,7 +1437,7 @@ impl LLMPreferences {
                     Some((
                         provider.name.clone(),
                         provider.kind,
-                        provider.enabled,
+                        true,
                         provider.base_url.clone(),
                         provider.api_key.clone(),
                         provider.project_id.clone(),
@@ -1979,12 +1979,10 @@ impl LLMPreferences {
             .iter()
             .enumerate()
             .filter_map(|(index, provider)| {
-                (provider.enabled
-                    && matches!(
-                        provider.kind,
-                        OpenAIProviderKind::LiteLLM | OpenAIProviderKind::Anthropic
-                    )
-                    && self.catalog_connections.get(index) != Some(provider))
+                (matches!(
+                    provider.kind,
+                    OpenAIProviderKind::LiteLLM | OpenAIProviderKind::Anthropic
+                ) && self.catalog_connections.get(index) != Some(provider))
                 .then_some(index)
             })
             .collect();
@@ -2190,9 +2188,11 @@ impl LLMPreferences {
 
         let settings = AISettings::as_ref(ctx);
         if !settings.is_openai_provider_enabled()
-            || !settings.openai_providers.value().iter().any(|provider| {
-                provider.enabled && provider.kind == OpenAIProviderKind::ChatGPTSubscription
-            })
+            || !settings
+                .openai_providers
+                .value()
+                .iter()
+                .any(|provider| provider.kind == OpenAIProviderKind::ChatGPTSubscription)
         {
             return;
         }
@@ -2253,7 +2253,7 @@ impl LLMPreferences {
                 .openai_providers
                 .value()
                 .iter()
-                .any(|provider| provider.enabled && provider.kind == OpenAIProviderKind::SuperGrok)
+                .any(|provider| provider.kind == OpenAIProviderKind::SuperGrok)
         {
             return;
         }

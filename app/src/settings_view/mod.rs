@@ -1824,6 +1824,9 @@ impl SettingsView {
             AISettingsPageEvent::SignupAnonymousUser => {
                 ctx.emit(SettingsViewEvent::SignupAnonymousUser)
             }
+            AISettingsPageEvent::ShowProviderModal | AISettingsPageEvent::HideProviderModal => {
+                ctx.notify();
+            }
         }
     }
 
@@ -2170,6 +2173,7 @@ impl SettingsView {
         app: &AppContext,
     ) -> Option<Box<dyn Element>> {
         match page_handle {
+            SettingsPageViewHandle::AI(view) => view.read(app, |view, _| view.get_modal_content()),
             SettingsPageViewHandle::Privacy(view) => {
                 view.read(app, |view, _| view.get_modal_content())
             }

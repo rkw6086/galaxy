@@ -6,7 +6,6 @@ use crate::settings::{OpenAIProviderConfig, OpenAIProviderKind};
 
 const TOKEN_REFERENCE_PREFIX: &str = "galaxy-claude-token:";
 pub(crate) const OAUTH_REFERENCE_PREFIX: &str = "galaxy-claude-oauth:";
-pub(crate) const SUBSCRIPTION_WARNING: &str = "Unsupported Claude subscription integration. Anthropic does not permit third-party applications to use Claude subscription tokens. This may stop working without notice or lead to account restrictions. Galaxy retains its own tools, permissions, discovery, and orchestration.";
 
 pub(crate) fn is_subscription_credential(credential: &str) -> bool {
     credential.trim().contains("sk-ant-oat")

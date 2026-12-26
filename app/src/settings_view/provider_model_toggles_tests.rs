@@ -153,3 +153,35 @@ fn bedrock_refresh_keeps_saved_on_off_choices() {
     assert_eq!(enabled("kept-off"), Some(false));
     assert_eq!(enabled("new"), Some(true));
 }
+
+#[test]
+fn configured_providers_are_listed_and_an_empty_page_has_no_connections() {
+    let configured = provider("Example Gateway", vec![model("alpha", true)]);
+    assert!(super::openai_provider_is_configured(&configured));
+    assert!(!super::openai_provider_is_configured(&provider(
+        "   ",
+        vec![model("alpha", true)]
+    )));
+    let mut legacy_disabled = provider("Example Gateway", vec![model("alpha", false)]);
+    legacy_disabled.enabled = false;
+    assert!(super::openai_provider_is_configured(&legacy_disabled));
+    assert!(!super::bedrock_connection_is_configured(0));
+    assert!(super::bedrock_connection_is_configured(2));
+    assert!(super::providers_page_is_empty(0, 0, 0));
+    assert!(!super::providers_page_is_empty(1, 0, 0));
+    assert!(!super::providers_page_is_empty(0, 1, 0));
+    assert!(!super::providers_page_is_empty(0, 0, 1));
+}
+
+#[test]
+fn anthropic_connections_split_into_subscription_and_api_key() {
+    let mut subscription = provider("Claude", vec![model("claude", true)]);
+    subscription.kind = OpenAIProviderKind::Anthropic;
+    subscription.api_key = Some("galaxy-claude-oauth:example".to_string());
+    assert!(super::anthropic_connection_is_subscription(&subscription));
+
+    let mut api = provider("Anthropic", vec![model("claude", true)]);
+    api.kind = OpenAIProviderKind::Anthropic;
+    api.api_key = Some("sk-ant-api-example".to_string());
+    assert!(!super::anthropic_connection_is_subscription(&api));
+}
