@@ -705,6 +705,8 @@ enum TabConfigsMenuOpenSource {
 /// This enumerates the different kinds of banners we show to the user.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceBanner {
+    /// Quiet notice that a verified update is ready to install.
+    UpdateReady,
     /// to display the banner when we are in AutoupdateStage::UpdateReady and the
     /// user's current version has been deprecated
     VersionDeprecated,
@@ -730,6 +732,7 @@ impl WorkspaceBanner {
     /// not be dismissible
     fn is_dismissible(&self) -> bool {
         match self {
+            Self::UpdateReady => true,
             Self::UnableToUpdateToNewVersion => true,
             Self::UnableToLaunchNewVersion => true,
             Self::VersionDeprecated => false,
@@ -1920,6 +1923,7 @@ pub struct Workspace {
     update_dialog: Option<OpenUpdateDialog>,
     autoupdate_unable_to_update_banner_dismissed: bool,
     autoupdate_unable_to_launch_new_version: bool,
+    autoupdate_ready_banner_dismissed: bool,
     reauth_banner_dismissed: bool,
     settings_file_error: Option<crate::settings::SettingsFileError>,
     settings_error_banner_dismissed: bool,
@@ -4044,7 +4048,10 @@ impl Workspace {
         let autoupdate_handle = AutoupdateState::handle(ctx);
         ctx.subscribe_to_model(&autoupdate_handle, |view, state, evt, ctx| match evt {
             AutoupdateStateEvent::UpdateAvailable => {
-                view.show_pending_update_dialog(ctx);
+                // The dialog opens only after the user asks for update details.
+                if AutoupdateState::as_ref(ctx).has_pending_dialog() {
+                    view.show_pending_update_dialog(ctx);
+                }
                 ctx.notify();
             }
             AutoupdateStateEvent::CheckComplete { .. }
@@ -4351,6 +4358,7 @@ impl Workspace {
             update_dialog: None,
             autoupdate_unable_to_update_banner_dismissed: false,
             autoupdate_unable_to_launch_new_version: false,
+            autoupdate_ready_banner_dismissed: false,
             reauth_banner_dismissed: false,
             settings_file_error,
             settings_error_banner_dismissed: false,
@@ -9012,7 +9020,7 @@ impl Workspace {
                         .into_item(),
                     ),
                     AutoupdateStage::UnableToUpdateToNewVersion { .. } => menu_items.push(
-                        MenuItemFields::new("Update Galaxy manually")
+                        MenuItemFields::new("Download update")
                             .with_on_select_action(WorkspaceAction::DownloadNewVersion)
                             .into_item(),
                     ),
@@ -11242,7 +11250,7 @@ impl Workspace {
                     ) =>
                 {
                     items.push(
-                        MenuItemFields::new("Update Galaxy manually")
+                        MenuItemFields::new("Download update")
                             .with_on_select_action(WorkspaceAction::DownloadNewVersion)
                             .with_override_text_color(appearance.theme().ansi_fg_red())
                             .into_item(),
@@ -14023,7 +14031,7 @@ impl Workspace {
     pub fn open_autoupdate_failure_link(&mut self, ctx: &mut ViewContext<Self>) {
         if crate::autoupdate::github::is_galaxy_updater() {
             let stage = autoupdate::get_update_state(ctx);
-            ctx.open_url(&crate::autoupdate::github::release_page(
+            ctx.open_url(&crate::autoupdate::github::manual_download_url(
                 stage.available_new_version(),
             ));
             return;
@@ -24056,18 +24064,23 @@ impl Workspace {
         })
     }
 
+    fn update_dialog_covers_autoupdate_banner(&self, app: &AppContext) -> bool {
+        self.update_dialog.is_some() || AutoupdateState::as_ref(app).has_pending_dialog()
+    }
+
     fn render_autoupdate_banner_element(&self, app: &AppContext) -> Option<WorkspaceBannerFields> {
         if FeatureFlag::Autoupdate.is_enabled() {
             match autoupdate::get_update_state(app) {
                 AutoupdateStage::UnableToUpdateToNewVersion { new_version }
-                    if !self.autoupdate_unable_to_update_banner_dismissed =>
+                    if !self.autoupdate_unable_to_update_banner_dismissed
+                        && !self.update_dialog_covers_autoupdate_banner(app)
+                        && AutoupdateState::as_ref(app).quiet_notice_visible() =>
                 {
                     let description =
                         if is_incoming_version_past_current(new_version.soft_cutoff.as_deref()) {
                             VERSION_DEPRECATION_WITHOUT_PERMISSIONS_BANNER_TEXT.to_owned()
                         } else {
-                            "A new version is available but Galaxy is unable to perform the update."
-                                .to_owned()
+                            AutoupdateState::as_ref(app).status_message()
                         };
 
                     Some(WorkspaceBannerFields {
@@ -24075,10 +24088,16 @@ impl Workspace {
                         severity: BannerSeverity::Error,
                         heading: None,
                         description,
-                        secondary_button: None,
+                        secondary_button: Some(WorkspaceBannerButtonDetails {
+                            text: "Skip this version".to_string(),
+                            action: WorkspaceAction::SkipUpdateVersion,
+                            variant: BannerButtonVariant::Naked,
+                            icon: None,
+                            more_info_button_action: None,
+                        }),
                         button: Some(WorkspaceBannerButtonDetails {
-                            text: "Update Galaxy manually".to_string(),
-                            action: WorkspaceAction::DownloadNewVersion,
+                            text: "View update".to_string(),
+                            action: WorkspaceAction::ShowUpdateDetails,
                             variant: BannerButtonVariant::Outlined,
                             icon: None,
                             more_info_button_action: Some(WorkspaceAction::AutoupdateFailureLink),
@@ -24086,13 +24105,14 @@ impl Workspace {
                     })
                 }
                 AutoupdateStage::UnableToLaunchNewVersion { new_version }
-                    if !self.autoupdate_unable_to_launch_new_version =>
+                    if !self.autoupdate_unable_to_launch_new_version
+                        && !self.update_dialog_covers_autoupdate_banner(app) =>
                 {
                     let description =
                         if is_incoming_version_past_current(new_version.soft_cutoff.as_deref()) {
                             VERSION_DEPRECATION_WITHOUT_PERMISSIONS_BANNER_TEXT.to_owned()
                         } else {
-                            "Galaxy was unable to launch the new installed version.".to_owned()
+                            AutoupdateState::as_ref(app).status_message()
                         };
 
                     Some(WorkspaceBannerFields {
@@ -24102,7 +24122,7 @@ impl Workspace {
                         description,
                         secondary_button: None,
                         button: Some(WorkspaceBannerButtonDetails {
-                            text: "Update Galaxy manually".to_string(),
+                            text: "Download update".to_string(),
                             action: WorkspaceAction::DownloadNewVersion,
                             variant: BannerButtonVariant::Outlined,
                             icon: None,
@@ -24146,6 +24166,30 @@ impl Workspace {
                                     }),
                                 }
                             })
+                        })
+                    } else if AutoupdateState::as_ref(app).quiet_notice_visible()
+                        && !self.autoupdate_ready_banner_dismissed
+                        && !self.update_dialog_covers_autoupdate_banner(app)
+                    {
+                        Some(WorkspaceBannerFields {
+                            banner_type: WorkspaceBanner::UpdateReady,
+                            severity: BannerSeverity::Warning,
+                            heading: None,
+                            description: AutoupdateState::as_ref(app).status_message(),
+                            secondary_button: Some(WorkspaceBannerButtonDetails {
+                                text: "Skip this version".to_string(),
+                                action: WorkspaceAction::SkipUpdateVersion,
+                                variant: BannerButtonVariant::Naked,
+                                icon: None,
+                                more_info_button_action: None,
+                            }),
+                            button: Some(WorkspaceBannerButtonDetails {
+                                text: "View update".to_string(),
+                                action: WorkspaceAction::ShowUpdateDetails,
+                                variant: BannerButtonVariant::Outlined,
+                                icon: None,
+                                more_info_button_action: None,
+                            }),
                         })
                     } else {
                         None
@@ -24388,6 +24432,9 @@ impl Workspace {
         banner_type: &WorkspaceBanner,
     ) {
         match banner_type {
+            WorkspaceBanner::UpdateReady => {
+                self.autoupdate_ready_banner_dismissed = true;
+            }
             WorkspaceBanner::UnableToUpdateToNewVersion => {
                 self.autoupdate_unable_to_update_banner_dismissed = true;
             }
@@ -26094,6 +26141,14 @@ impl TypedActionView for Workspace {
             }
             AutoupdateFailureLink => self.open_autoupdate_failure_link(ctx),
             ApplyUpdate => self.apply_update(ctx),
+            ShowUpdateDetails => AutoupdateState::handle(ctx)
+                .update(ctx, |state, ctx| state.request_update_dialog(ctx)),
+            SkipUpdateVersion => {
+                AutoupdateState::handle(ctx).update(ctx, |state, ctx| {
+                    state.skip_offered_version(ctx);
+                });
+                self.close_update_dialog(ctx);
+            }
             LogOut => {
                 // Need to dispatch global action, or else we will not be able to retrieve
                 // the currently active session in the log out modal.
