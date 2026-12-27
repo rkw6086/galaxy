@@ -150,6 +150,8 @@ pub(crate) struct Props<'a> {
     pub(super) state_handles: &'a AIBlockStateHandles,
     pub(super) action_buttons: &'a HashMap<AIAgentActionId, ActionButtons>,
     pub(super) view_screenshot_buttons: &'a HashMap<AIAgentActionId, ui_components::button::Button>,
+    pub(super) reset_computer_use_permission_buttons:
+        &'a HashMap<AIAgentActionId, ui_components::button::Button>,
     pub(crate) action_model: &'a ModelHandle<BlocklistAIActionModel>,
     pub(crate) active_session: &'a ModelHandle<ActiveSession>,
     pub(super) editor_views: &'a [EmbeddedCodeEditorView],
@@ -3316,15 +3318,23 @@ fn render_use_computer(
         }
     }
 
-    computer_action_with_error(renderable_action, status.as_ref(), appearance)
-        .render(app)
-        .finish()
+    computer_action_with_error(
+        renderable_action,
+        status.as_ref(),
+        appearance,
+        action_id,
+        props.reset_computer_use_permission_buttons,
+    )
+    .render(app)
+    .finish()
 }
 
 fn computer_action_with_error(
     action: RenderableAction,
     status: Option<&AIActionStatus>,
     appearance: &Appearance,
+    action_id: &AIAgentActionId,
+    reset_buttons: &HashMap<AIAgentActionId, ui_components::button::Button>,
 ) -> RenderableAction {
     let Some(AIActionStatus::Finished(result)) = status else {
         return action;
@@ -3335,8 +3345,8 @@ fn computer_action_with_error(
         )
         | AIAgentActionResultType::UseComputer(crate::ai::agent::UseComputerResult::Error(
             message,
-        )) => action.with_footer(
-            Text::new(
+        )) => {
+            let error_text = Text::new(
                 message.clone(),
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
@@ -3345,8 +3355,46 @@ fn computer_action_with_error(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))
-            .finish(),
-        ),
+            .finish();
+
+            // The conversation already shows this error. Reuse the same small action-button
+            // pattern as View screenshot so the reset stays an explicit click on that failure.
+            let reset_button = if cfg!(target_os = "macos")
+                && computer_use::is_permission_error_message(message)
+            {
+                reset_buttons.get(action_id).map(|button| {
+                    button.render(
+                        appearance,
+                        button::Params {
+                            content: button::Content::Label("Reset Galaxy permission".into()),
+                            theme: &button::themes::Secondary,
+                            options: button::Options {
+                                size: button::Size::Small,
+                                on_click: Some(Box::new(move |ctx, _, _| {
+                                    ctx.dispatch_typed_action(
+                                        AIBlockAction::ResetComputerUsePermissions,
+                                    );
+                                })),
+                                ..button::Options::default(appearance)
+                            },
+                        },
+                    )
+                })
+            } else {
+                None
+            };
+
+            if let Some(reset_button) = reset_button {
+                action.with_footer(
+                    Flex::column()
+                        .with_child(error_text)
+                        .with_child(reset_button)
+                        .finish(),
+                )
+            } else {
+                action.with_footer(error_text)
+            }
+        }
         _ => action,
     }
 }
@@ -3397,9 +3445,15 @@ fn render_request_computer_use(
             .with_icon(action_icon(action_id, props.action_model, props.model, app).finish());
     }
 
-    computer_action_with_error(renderable_action, status.as_ref(), appearance)
-        .render(app)
-        .finish()
+    computer_action_with_error(
+        renderable_action,
+        status.as_ref(),
+        appearance,
+        action_id,
+        props.reset_computer_use_permission_buttons,
+    )
+    .render(app)
+    .finish()
 }
 
 /// Renders the collapsible references footer

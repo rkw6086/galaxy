@@ -233,7 +233,10 @@ async fn main() {
     if let Err(error) = access {
         eprintln!("Error: {error}");
         #[cfg(target_os = "macos")]
-        eprintln!("For the standalone CLI, grant access to the app macOS lists for this terminal.");
+        eprintln!(
+            "For the standalone CLI, grant access to the app macOS lists for this terminal. \
+             The in-app Reset Galaxy permission control is not available here."
+        );
         std::process::exit(1);
     }
     let mut actor = computer_use::create_actor();

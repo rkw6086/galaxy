@@ -37,6 +37,7 @@ objc2-app-kit = { workspace = true, features = [
     "objc2-core-graphics",
 ] }
 objc2-core-foundation.workspace = true
+objc2-foundation = { workspace = true, features = ["NSBundle", "NSString"] }
 # The `libc` feature is required for `CGEvent::post_to_pid`, which delivers events to a
 # specific process without moving the global cursor.
 objc2-core-graphics = { workspace = true, features = ["libc"] }
