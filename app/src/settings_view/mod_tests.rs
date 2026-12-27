@@ -50,12 +50,19 @@ fn provider_subpages_are_classified_and_map_to_ai_backing_page() {
     for section in SettingsSection::provider_subpages() {
         assert!(section.is_provider_subpage());
         assert!(section.is_subpage());
+        assert!(section.is_providers_page());
+        assert_eq!(section.nav_section(), SettingsSection::Providers);
         assert_eq!(
             section.parent_page_section(),
             SettingsSection::AI,
             "{section:?} should use the AI backing page"
         );
     }
+    assert!(SettingsSection::Providers.is_providers_page());
+    assert_eq!(
+        SettingsSection::Providers.parent_page_section(),
+        SettingsSection::AI
+    );
     assert!(!SettingsSection::AI.is_provider_subpage());
 }
 
@@ -112,6 +119,7 @@ fn current_settings_display_names_round_trip() {
             SettingsSection::ThirdPartyCLIAgents,
             "Third party CLI agents",
         ),
+        (SettingsSection::Providers, "Providers"),
         (SettingsSection::ProviderOpenAI, "OpenAI"),
         (SettingsSection::ProviderLiteLLM, "LiteLLM"),
         (
@@ -152,8 +160,9 @@ fn legacy_settings_names_remain_parseable() {
         ("OpenAI / LiteLLM", SettingsSection::ProviderLiteLLM),
         ("LiteLLM", SettingsSection::ProviderLiteLLM),
         ("OpenAI", SettingsSection::ProviderOpenAI),
-        ("Models", SettingsSection::ProviderOpenAI),
-        ("Agent runtimes", SettingsSection::ProviderOpenAI),
+        ("Providers", SettingsSection::Providers),
+        ("Models", SettingsSection::Providers),
+        ("Agent runtimes", SettingsSection::Providers),
         (
             "ChatGPTSubscription",
             SettingsSection::ProviderChatGPTSubscription,
@@ -188,10 +197,7 @@ fn realistic_nav_items() -> Vec<SettingsNavItem> {
             "Agents",
             SettingsSection::ai_subpages().to_vec(),
         )),
-        SettingsNavItem::Umbrella(SettingsUmbrella::new(
-            "Providers",
-            SettingsSection::provider_subpages().to_vec(),
-        )),
+        SettingsNavItem::Page(SettingsSection::Providers),
         SettingsNavItem::Umbrella(SettingsUmbrella::new(
             "Code",
             SettingsSection::code_subpages().to_vec(),
@@ -228,14 +234,7 @@ fn collapsed_umbrellas_each_form_one_navigation_stop() {
             last_subpage: SettingsSection::ThirdPartyCLIAgents,
         }
     );
-    assert_eq!(
-        stops[1],
-        NavStop::CollapsedUmbrella {
-            nav_index: 1,
-            first_subpage: SettingsSection::ProviderOpenAI,
-            last_subpage: SettingsSection::ProviderACP,
-        }
-    );
+    assert_eq!(stops[1], NavStop::Section(SettingsSection::Providers));
     assert_eq!(
         stops[2],
         NavStop::CollapsedUmbrella {
@@ -266,11 +265,7 @@ fn expanded_umbrella_has_one_stop_per_visible_subpage() {
     );
     assert_eq!(
         stops[expected_ai_sections.len()],
-        NavStop::CollapsedUmbrella {
-            nav_index: 1,
-            first_subpage: SettingsSection::ProviderOpenAI,
-            last_subpage: SettingsSection::ProviderACP,
-        }
+        NavStop::Section(SettingsSection::Providers)
     );
 }
 
@@ -302,9 +297,7 @@ fn umbrella_without_visible_subpages_is_skipped() {
     assert!(stops
         .iter()
         .all(|stop| !matches!(stop, NavStop::CollapsedUmbrella { nav_index: 0, .. })));
-    assert!(stops
-        .iter()
-        .any(|stop| matches!(stop, NavStop::CollapsedUmbrella { nav_index: 1, .. })));
+    assert!(stops.contains(&NavStop::Section(SettingsSection::Providers)));
     assert!(stops
         .iter()
         .any(|stop| matches!(stop, NavStop::CollapsedUmbrella { nav_index: 2, .. })));
@@ -335,6 +328,10 @@ fn current_stop_matches_sections_and_collapsed_umbrella_children() {
     );
     assert_eq!(
         current_stop_index(&stops, &nav_items, SettingsSection::ProviderLiteLLM),
+        Some(1)
+    );
+    assert_eq!(
+        current_stop_index(&stops, &nav_items, SettingsSection::Providers),
         Some(1)
     );
     assert_eq!(
@@ -423,6 +420,64 @@ fn cycling_leaves_an_expanded_umbrella_after_its_last_subpage() {
             SettingsSection::ThirdPartyCLIAgents,
             CycleDirection::Down,
         ),
-        SettingsSection::ProviderOpenAI
+        SettingsSection::Providers
+    );
+}
+
+#[test]
+fn old_provider_section_names_resolve_to_the_providers_page() {
+    for name in [
+        "Providers",
+        "OpenAI",
+        "LiteLLM",
+        "OpenAI / LiteLLM",
+        "ChatGPT Subscription",
+        "ChatGPTSubscription",
+        "SuperGrok",
+        "SuperGrok Subscription",
+        "xAI SuperGrok",
+        "Anthropic",
+        "Claude Subscription",
+        "Anthropic / Claude subscription",
+        "AWS Bedrock",
+        "Bedrock",
+        "Agent Client Protocol",
+        "ACP",
+        "Models",
+        "Agent runtimes",
+    ] {
+        let section = SettingsSection::from_str(name).expect(name);
+        assert!(
+            section.is_providers_page(),
+            "{name} should open the Providers page"
+        );
+        assert_eq!(section.nav_section(), SettingsSection::Providers);
+        assert_eq!(section.parent_page_section(), SettingsSection::AI);
+    }
+}
+
+#[test]
+fn legacy_provider_sections_expand_the_matching_panel() {
+    let cases = [
+        (SettingsSection::ProviderOpenAI, "type:openai"),
+        (SettingsSection::ProviderLiteLLM, "type:litellm"),
+        (SettingsSection::ProviderChatGPTSubscription, "type:chatgpt"),
+        (SettingsSection::ProviderSuperGrok, "type:supergrok"),
+        (SettingsSection::ProviderAnthropic, "type:anthropic"),
+        (SettingsSection::ProviderBedrock, "bedrock"),
+        (SettingsSection::ProviderACP, "type:acp"),
+    ];
+    for (section, panel_id) in cases {
+        let subpage = AISubpage::from_section(section).expect("provider section maps to a subpage");
+        assert_eq!(
+            subpage.provider_panel_id().as_deref(),
+            Some(panel_id),
+            "{section:?} should expand {panel_id}"
+        );
+        assert!(section.is_providers_page());
+    }
+    assert_eq!(
+        AISubpage::from_section(SettingsSection::Providers).and_then(AISubpage::provider_panel_id),
+        None
     );
 }

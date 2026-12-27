@@ -2388,7 +2388,7 @@ impl AISettings {
                 .openai_providers
                 .value()
                 .iter()
-                .any(|provider| provider.enabled)
+                .any(|provider| !provider.name.trim().is_empty())
     }
 
     pub(crate) fn legacy_openai_provider_enabled(&self) -> bool {
@@ -2407,7 +2407,7 @@ impl AISettings {
         self.openai_providers
             .value()
             .iter()
-            .any(|provider| provider.enabled && provider.models.iter().any(|model| model.enabled))
+            .any(|provider| provider.models.iter().any(|model| model.enabled))
             || (self.legacy_openai_provider_enabled()
                 && self.openai_models.value().iter().any(|model| model.enabled))
     }

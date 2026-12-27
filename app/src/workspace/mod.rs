@@ -1603,6 +1603,14 @@ fn add_open_setting_pages_as_editable_binding(app: &mut AppContext) {
         .with_group(bindings::BindingGroup::Settings.as_str())
         .with_context_predicate(id!("Workspace")),
         EditableBinding::new(
+            "workspace:show_settings_providers_page",
+            BindingDescription::new("Open Settings: Providers"),
+            WorkspaceAction::ShowSettingsPage(SettingsSection::Providers),
+        )
+        .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
+        .with_group(bindings::BindingGroup::Settings.as_str())
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
             "workspace:show_settings_code_page",
             BindingDescription::new("Open Settings: Code"),
             WorkspaceAction::ShowSettingsPage(SettingsSection::CodeIndexing),

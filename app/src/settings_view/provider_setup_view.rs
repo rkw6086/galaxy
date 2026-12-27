@@ -116,6 +116,7 @@ pub enum ProviderSetupProviderType {
     ChatGPTSubscription,
     SuperGrok,
     Anthropic,
+    ClaudeSubscription,
     Gemini,
     VertexAI,
     Bedrock,
@@ -135,18 +136,23 @@ const PROVIDER_TYPE_OPTIONS: &[(ProviderSetupProviderType, &str, &str)] = &[
     ),
     (
         ProviderSetupProviderType::ChatGPTSubscription,
-        "ChatGPT subscription",
+        "ChatGPT Subscription",
         "Use your ChatGPT Plus or Pro subscription with native OAuth.",
     ),
     (
         ProviderSetupProviderType::SuperGrok,
-        "xAI SuperGrok subscription",
+        "xAI SuperGrok Subscription",
         "Use your SuperGrok subscription with xAI device sign-in.",
     ),
     (
+        ProviderSetupProviderType::ClaudeSubscription,
+        "Claude Code Subscription",
+        "Sign in with a Claude subscription. Galaxy stores its own session.",
+    ),
+    (
         ProviderSetupProviderType::Anthropic,
-        "Anthropic / Claude subscription",
-        "Use an Anthropic API key or a Claude Code authorization token with Galaxy’s own tools.",
+        "Anthropic API",
+        "Connect with an Anthropic API key.",
     ),
     (
         ProviderSetupProviderType::Gemini,
@@ -165,8 +171,8 @@ const PROVIDER_TYPE_OPTIONS: &[(ProviderSetupProviderType, &str, &str)] = &[
     ),
     (
         ProviderSetupProviderType::Acp,
-        "Claude Code",
-        "Use Claude Code as an external agent through the Agent Client Protocol.",
+        "ACP agent",
+        "Use a local coding agent through the Agent Client Protocol.",
     ),
 ];
 
@@ -218,6 +224,7 @@ pub struct AcpProviderDraft {
 enum DiscoveryState {
     Idle,
     Loading,
+    Succeeded,
     Failed(String),
 }
 
@@ -274,6 +281,7 @@ pub enum ProviderSetupViewEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderSetupViewAction {
     SelectProvider(ProviderSetupProviderType),
+    SelectProviderFromDropdown(ProviderSetupProviderType),
     JumpToStep(ProviderSetupStep),
     Next,
     Back,
@@ -314,6 +322,8 @@ pub struct ProviderSetupView {
     acp_setup_status: String,
     acp_discovery_generation: u64,
     acp_setup_abort: Option<futures::future::AbortHandle>,
+    settings_flow: bool,
+    provider_type_dropdown: ViewHandle<Dropdown<ProviderSetupViewAction>>,
     provider_type_buttons: Vec<ViewHandle<ActionButton>>,
     acp_agent_buttons: Vec<ViewHandle<ActionButton>>,
     name_editor: ViewHandle<EditorView>,
@@ -381,6 +391,15 @@ impl ProviderSetupView {
                 })
             })
             .collect();
+
+        let provider_type_dropdown = ctx.add_typed_action_view(|ctx| {
+            let mut dropdown = Dropdown::new(ctx);
+            dropdown.set_top_bar_max_width(420.);
+            dropdown.set_menu_width(420., ctx);
+            // Keep the menu inside the settings modal so every provider stays reachable.
+            dropdown.set_menu_max_height(220., ctx);
+            dropdown
+        });
 
         let name_editor = Self::create_editor("Connection name", false, ctx);
         let base_url_editor = Self::create_editor("https://api.example.com/v1", false, ctx);
@@ -452,7 +471,11 @@ impl ProviderSetupView {
                 me.cancel_claude_signin();
                 me.draft_api_key = (!value.trim().is_empty()).then_some(value);
                 me.claude_credentials_available = false;
-                if me.provider_type == ProviderSetupProviderType::Anthropic {
+                if matches!(
+                    me.provider_type,
+                    ProviderSetupProviderType::Anthropic
+                        | ProviderSetupProviderType::ClaudeSubscription
+                ) {
                     me.draft_models.clear();
                 }
                 me.update_next_button(ctx);
@@ -578,6 +601,8 @@ impl ProviderSetupView {
             acp_setup_status: String::new(),
             acp_discovery_generation: 0,
             acp_setup_abort: None,
+            settings_flow: false,
+            provider_type_dropdown,
             provider_type_buttons,
             acp_agent_buttons,
             name_editor,
@@ -661,11 +686,12 @@ impl ProviderSetupView {
             ProviderSetupProviderType::LiteLLM => "LiteLLM",
             ProviderSetupProviderType::ChatGPTSubscription => "ChatGPT Subscription",
             ProviderSetupProviderType::SuperGrok => "SuperGrok",
-            ProviderSetupProviderType::Anthropic => "Anthropic",
+            ProviderSetupProviderType::Anthropic => "Anthropic API",
+            ProviderSetupProviderType::ClaudeSubscription => "Claude Code Subscription",
             ProviderSetupProviderType::Gemini => "Google Gemini",
             ProviderSetupProviderType::VertexAI => "Google Vertex AI",
             ProviderSetupProviderType::Bedrock => "AWS Bedrock",
-            ProviderSetupProviderType::Acp => "Claude Code",
+            ProviderSetupProviderType::Acp => "ACP agent",
         }
     }
 
@@ -676,6 +702,7 @@ impl ProviderSetupView {
             | ProviderSetupProviderType::ChatGPTSubscription
             | ProviderSetupProviderType::SuperGrok
             | ProviderSetupProviderType::Anthropic
+            | ProviderSetupProviderType::ClaudeSubscription
             | ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI
             | ProviderSetupProviderType::Bedrock
@@ -684,11 +711,66 @@ impl ProviderSetupView {
     }
 
     #[cfg(not(target_family = "wasm"))]
+    pub fn set_settings_flow(&mut self, enabled: bool) {
+        self.settings_flow = enabled;
+    }
+
     pub fn choose_provider(&mut self, ctx: &mut ViewContext<Self>) {
         self.begin_create(ProviderSetupProviderType::OpenAI, ctx);
         self.step = ProviderSetupStep::ProviderType;
         self.provider_type_locked = false;
+        self.sync_provider_type_dropdown(ctx);
         self.update_next_button(ctx);
+    }
+
+    fn sync_provider_type_dropdown(&self, ctx: &mut ViewContext<Self>) {
+        let items = PROVIDER_TYPE_OPTIONS
+            .iter()
+            .filter(|(kind, _, _)| Self::supports_provider(*kind))
+            .map(|(kind, label, _)| {
+                DropdownItem::new(
+                    *label,
+                    ProviderSetupViewAction::SelectProviderFromDropdown(*kind),
+                )
+            })
+            .collect();
+        let selected = provider_type_label(self.provider_type).to_string();
+        self.provider_type_dropdown.update(ctx, |dropdown, ctx| {
+            dropdown.set_items(items, ctx);
+            dropdown.set_selected_by_name(&selected, ctx);
+        });
+    }
+
+    fn advance_after_successful_discovery(&mut self, ctx: &mut ViewContext<Self>) {
+        self.sync_model_switches(ctx);
+        if self.settings_flow {
+            if !self.draft_models.iter().any(|model| model.enabled) {
+                for model in &mut self.draft_models {
+                    model.enabled = true;
+                }
+            }
+            if self.provider_type == ProviderSetupProviderType::Bedrock
+                && !self
+                    .draft_bedrock
+                    .models
+                    .iter()
+                    .any(|model| model.access_verified && model.enabled)
+            {
+                for model in &mut self.draft_bedrock.models {
+                    if model.access_verified {
+                        model.enabled = true;
+                    }
+                }
+            }
+            self.discovery_state = DiscoveryState::Succeeded;
+            self.step = ProviderSetupStep::Discover;
+        } else {
+            self.discovery_state = DiscoveryState::Idle;
+            self.step = ProviderSetupStep::Models;
+            ctx.focus(&self.name_editor);
+        }
+        self.update_next_button(ctx);
+        ctx.notify();
     }
 
     pub fn begin_create(
@@ -757,7 +839,11 @@ impl ProviderSetupView {
         self.cancel_claude_signin();
         // Editing an existing provider is a local catalog operation. Do not
         // send the user through credentials or model discovery again.
-        self.step = ProviderSetupStep::Models;
+        self.step = if self.settings_flow {
+            ProviderSetupStep::Configure
+        } else {
+            ProviderSetupStep::Models
+        };
         self.editing_index = Some(editing_index);
         self.provider_type_locked = true;
         self.provider_type = match provider.kind {
@@ -767,6 +853,13 @@ impl ProviderSetupView {
                 ProviderSetupProviderType::ChatGPTSubscription
             }
             OpenAIProviderKind::SuperGrok => ProviderSetupProviderType::SuperGrok,
+            OpenAIProviderKind::Anthropic
+                if crate::settings_view::provider_model_toggles::anthropic_connection_is_subscription(
+                    &provider,
+                ) =>
+            {
+                ProviderSetupProviderType::ClaudeSubscription
+            }
             OpenAIProviderKind::Anthropic => ProviderSetupProviderType::Anthropic,
             OpenAIProviderKind::Gemini => ProviderSetupProviderType::Gemini,
             OpenAIProviderKind::VertexAI => ProviderSetupProviderType::VertexAI,
@@ -884,9 +977,8 @@ impl ProviderSetupView {
         match result {
             Ok(()) => {
                 self.draft_acp.config_options = config_options;
-                self.discovery_state = DiscoveryState::Idle;
-                self.step = ProviderSetupStep::Models;
-                ctx.focus(&self.name_editor);
+                self.advance_after_successful_discovery(ctx);
+                return;
             }
             Err(error) => {
                 self.discovery_state = DiscoveryState::Failed(error);
@@ -1120,7 +1212,9 @@ impl ProviderSetupView {
             ProviderSetupStep::ProviderType => ("Next", false),
             ProviderSetupStep::Configure => ("Next", !self.is_configure_valid()),
             ProviderSetupStep::Discover => (
-                if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
+                if matches!(self.discovery_state, DiscoveryState::Succeeded) {
+                    "Finish"
+                } else if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
                     if self.provider_type == ProviderSetupProviderType::SuperGrok
                         && !self.draft_models.is_empty()
                     {
@@ -1131,7 +1225,10 @@ impl ProviderSetupView {
                 } else {
                     "Testing..."
                 },
-                !matches!(self.discovery_state, DiscoveryState::Failed(_)),
+                !matches!(
+                    self.discovery_state,
+                    DiscoveryState::Failed(_) | DiscoveryState::Succeeded
+                ),
             ),
             ProviderSetupStep::Models => match self.provider_type {
                 ProviderSetupProviderType::OpenAI
@@ -1139,13 +1236,17 @@ impl ProviderSetupView {
                 | ProviderSetupProviderType::ChatGPTSubscription
                 | ProviderSetupProviderType::SuperGrok
                 | ProviderSetupProviderType::Anthropic
+                | ProviderSetupProviderType::ClaudeSubscription
                 | ProviderSetupProviderType::Gemini
                 | ProviderSetupProviderType::VertexAI => (
                     "Save",
                     self.draft_name.trim().is_empty()
                         || !self.draft_models.iter().any(|model| model.enabled)
-                        || (self.provider_type == ProviderSetupProviderType::Anthropic
-                            && !self.is_configure_valid()),
+                        || (matches!(
+                            self.provider_type,
+                            ProviderSetupProviderType::Anthropic
+                                | ProviderSetupProviderType::ClaudeSubscription
+                        ) && !self.is_configure_valid()),
                 ),
                 ProviderSetupProviderType::Bedrock => ("Save", !self.can_save_bedrock()),
                 ProviderSetupProviderType::Acp => ("Save", self.draft_name.trim().is_empty()),
@@ -1172,7 +1273,8 @@ impl ProviderSetupView {
                 ProviderSetupProviderType::Bedrock | ProviderSetupProviderType::Acp => {
                     OpenAIProviderKind::LiteLLM
                 }
-                ProviderSetupProviderType::Anthropic => OpenAIProviderKind::Anthropic,
+                ProviderSetupProviderType::Anthropic
+                | ProviderSetupProviderType::ClaudeSubscription => OpenAIProviderKind::Anthropic,
                 ProviderSetupProviderType::Gemini => OpenAIProviderKind::Gemini,
                 ProviderSetupProviderType::VertexAI => OpenAIProviderKind::VertexAI,
             },
@@ -1183,6 +1285,7 @@ impl ProviderSetupView {
                 ProviderSetupProviderType::ChatGPTSubscription
                     | ProviderSetupProviderType::SuperGrok
                     | ProviderSetupProviderType::Anthropic
+                    | ProviderSetupProviderType::ClaudeSubscription
                     | ProviderSetupProviderType::Gemini
                     | ProviderSetupProviderType::VertexAI
             ) {
@@ -1195,6 +1298,7 @@ impl ProviderSetupView {
                 ProviderSetupProviderType::OpenAI
                     | ProviderSetupProviderType::LiteLLM
                     | ProviderSetupProviderType::Anthropic
+                    | ProviderSetupProviderType::ClaudeSubscription
                     | ProviderSetupProviderType::Gemini
             )
             .then(|| {
@@ -1256,6 +1360,47 @@ impl ProviderSetupView {
                 self.update_next_button(ctx);
                 ctx.focus(&self.name_editor);
                 ctx.notify();
+            }
+        }
+    }
+
+    fn save_settings_flow(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.draft_name.trim().is_empty() {
+            self.draft_name = Self::default_name(self.provider_type).to_string();
+        }
+        match self.provider_type {
+            ProviderSetupProviderType::Bedrock => {
+                if !self.can_save_bedrock() {
+                    return;
+                }
+                let mut draft = self.draft_bedrock.clone();
+                draft.name = self.draft_name.trim().to_string();
+                ctx.emit(ProviderSetupViewEvent::SaveBedrock(draft));
+            }
+            ProviderSetupProviderType::Acp => {
+                let mut draft = self.draft_acp.clone();
+                draft.name = self.draft_name.trim().to_string();
+                ctx.emit(ProviderSetupViewEvent::SaveAcp(draft));
+            }
+            ProviderSetupProviderType::OpenAI
+            | ProviderSetupProviderType::LiteLLM
+            | ProviderSetupProviderType::ChatGPTSubscription
+            | ProviderSetupProviderType::SuperGrok
+            | ProviderSetupProviderType::Anthropic
+            | ProviderSetupProviderType::ClaudeSubscription
+            | ProviderSetupProviderType::Gemini
+            | ProviderSetupProviderType::VertexAI => {
+                if !self.draft_models.iter().any(|model| model.enabled)
+                    || !self.is_configure_valid()
+                {
+                    return;
+                }
+                let mut provider = self.draft_provider();
+                provider.enabled = true;
+                ctx.emit(ProviderSetupViewEvent::SaveOpenAI {
+                    editing_index: self.editing_index,
+                    provider,
+                });
             }
         }
     }
@@ -1346,10 +1491,8 @@ impl ProviderSetupView {
                                             &me.draft_bedrock.models,
                                             discovery.models,
                                         );
-                                    me.sync_model_switches(ctx);
-                                    me.discovery_state = DiscoveryState::Idle;
-                                    me.step = ProviderSetupStep::Models;
-                                    ctx.focus(&me.name_editor);
+                                    me.advance_after_successful_discovery(ctx);
+                                    return;
                                 }
                             }
                             Err(error) => me.discovery_state = DiscoveryState::Failed(error),
@@ -1369,6 +1512,7 @@ impl ProviderSetupView {
             ProviderSetupProviderType::OpenAI
             | ProviderSetupProviderType::LiteLLM
             | ProviderSetupProviderType::Anthropic
+            | ProviderSetupProviderType::ClaudeSubscription
             | ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI => {}
         }
@@ -1400,12 +1544,7 @@ impl ProviderSetupView {
                         } else {
                             merge_discovered_provider_models(&existing_models, models)
                         };
-                        me.discovery_state = DiscoveryState::Idle;
-                        me.step = ProviderSetupStep::Models;
-                        me.sync_model_switches(ctx);
-                        me.update_next_button(ctx);
-                        ctx.focus(&me.name_editor);
-                        ctx.notify();
+                        me.advance_after_successful_discovery(ctx);
                     }
                     Err(error) => {
                         me.discovery_state = DiscoveryState::Failed(error);
@@ -1454,12 +1593,7 @@ impl ProviderSetupView {
                                 &existing_models,
                                 models,
                             );
-                        me.discovery_state = DiscoveryState::Idle;
-                        me.step = ProviderSetupStep::Models;
-                        me.sync_model_switches(ctx);
-                        me.update_next_button(ctx);
-                        ctx.focus(&me.name_editor);
-                        ctx.notify();
+                        me.advance_after_successful_discovery(ctx);
                     }
                     Err(error) => {
                         me.discovery_state = DiscoveryState::Failed(error);
@@ -1516,12 +1650,7 @@ impl ProviderSetupView {
                             &existing_models,
                             models,
                         );
-                        me.discovery_state = DiscoveryState::Idle;
-                        me.step = ProviderSetupStep::Models;
-                        me.sync_model_switches(ctx);
-                        me.update_next_button(ctx);
-                        ctx.focus(&me.name_editor);
-                        ctx.notify();
+                        me.advance_after_successful_discovery(ctx);
                     }
                     Err(error) => {
                         me.discovery_state = DiscoveryState::Failed(error);
@@ -1627,6 +1756,30 @@ impl ProviderSetupView {
         )
         .with_color(appearance.theme().nonactive_ui_text_color().into())
         .finish();
+
+        if self.settings_flow {
+            let selected_description = PROVIDER_TYPE_OPTIONS
+                .iter()
+                .find(|(kind, _, _)| *kind == self.provider_type)
+                .map(|(_, _, description)| *description)
+                .unwrap_or("Choose a provider.");
+            return Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(12.)
+                .with_child(description)
+                .with_child(ChildView::new(&self.provider_type_dropdown).finish())
+                .with_child(
+                    Text::new(
+                        selected_description,
+                        appearance.ui_font_family(),
+                        INPUT_FONT_SIZE,
+                    )
+                    .with_color(appearance.theme().nonactive_ui_text_color().into())
+                    .soft_wrap(true)
+                    .finish(),
+                )
+                .finish();
+        }
 
         let cards = PROVIDER_TYPE_OPTIONS
             .iter()
@@ -1768,7 +1921,11 @@ impl ProviderSetupView {
             futures::future::Abortable::new(login.finish(), registration),
             move |me, result, ctx| {
                 if generation != me.claude_signin_generation
-                    || me.provider_type != ProviderSetupProviderType::Anthropic
+                    || !matches!(
+                        me.provider_type,
+                        ProviderSetupProviderType::Anthropic
+                            | ProviderSetupProviderType::ClaudeSubscription
+                    )
                 {
                     return;
                 }
@@ -1827,6 +1984,7 @@ impl ProviderSetupView {
         ];
         {
             let pending = self.claude_signin_abort.is_some();
+            let reconnect = self.settings_flow && self.editing_index.is_some();
             children.push(
                 appearance
                     .ui_builder()
@@ -1837,6 +1995,8 @@ impl ProviderSetupView {
                     .with_text_label(
                         if pending {
                             "Cancel sign-in"
+                        } else if reconnect {
+                            "Re-connect"
                         } else if connected {
                             "Sign out"
                         } else {
@@ -1848,6 +2008,8 @@ impl ProviderSetupView {
                     .on_click(move |ctx, _, _| {
                         ctx.dispatch_typed_action(if pending {
                             ProviderSetupViewAction::CancelClaudeSignIn
+                        } else if reconnect {
+                            ProviderSetupViewAction::ConnectClaude
                         } else if connected {
                             ProviderSetupViewAction::SignOutClaude
                         } else {
@@ -1909,8 +2071,10 @@ impl ProviderSetupView {
                     .with_text_label(
                         if pending {
                             "Cancel sign-in"
-                        } else if matches!(state, ChatGPTAuthState::Connected) {
-                            "Reconnect ChatGPT"
+                        } else if matches!(state, ChatGPTAuthState::Connected)
+                            || (self.settings_flow && self.editing_index.is_some())
+                        {
+                            "Re-connect"
                         } else {
                             "Connect ChatGPT"
                         }
@@ -2048,8 +2212,10 @@ impl ProviderSetupView {
                     .with_text_label(
                         if pending {
                             "Cancel sign-in"
-                        } else if matches!(state, SuperGrokAuthState::Connected) {
-                            "Reconnect SuperGrok"
+                        } else if matches!(state, SuperGrokAuthState::Connected)
+                            || (self.settings_flow && self.editing_index.is_some())
+                        {
+                            "Re-connect"
                         } else {
                             "Connect SuperGrok"
                         }
@@ -2156,6 +2322,9 @@ impl ProviderSetupView {
         .with_color(appearance.theme().active_ui_text_color().into())
         .with_style(Properties::default().weight(Weight::Bold))
         .finish()];
+        if self.settings_flow {
+            children.push(self.render_input(appearance, "Connection name", &self.name_editor));
+        }
 
         match self.provider_type {
             ProviderSetupProviderType::ChatGPTSubscription => {
@@ -2192,7 +2361,7 @@ impl ProviderSetupView {
                     .finish(),
                 );
             }
-            ProviderSetupProviderType::Anthropic => {
+            ProviderSetupProviderType::ClaudeSubscription => {
                 children.push(self.render_claude_auth(appearance));
                 if !self
                     .draft_api_key
@@ -2201,13 +2370,13 @@ impl ProviderSetupView {
                 {
                     children.push(self.render_input(
                         appearance,
-                        "API key or setup token (optional alternative)",
+                        "Setup token (optional alternative)",
                         &self.api_key_editor,
                     ));
                 }
                 children.push(
                     Text::new(
-                        "Sign in with Claude to use your subscription. OAuth credentials are saved in Galaxy’s secure credential store and refreshed automatically. Alternatively, paste an API key or a token from `claude setup-token`; pasted setup tokens must be replaced manually if they expire. API keys use Anthropic API billing.",
+                        "Sign in with Claude to use your subscription, or paste a token from `claude setup-token`. Galaxy stores the credential locally.",
                         appearance.ui_font_family(),
                         INPUT_FONT_SIZE,
                     )
@@ -2215,13 +2384,16 @@ impl ProviderSetupView {
                     .soft_wrap(true)
                     .finish(),
                 );
+            }
+            ProviderSetupProviderType::Anthropic => {
+                children.push(self.render_input(appearance, "API key", &self.api_key_editor));
                 children.push(
                     Text::new(
-                        crate::ai::claude_subscription::SUBSCRIPTION_WARNING,
+                        "The API key is stored locally and is never synced to the cloud.",
                         appearance.ui_font_family(),
                         INPUT_FONT_SIZE,
                     )
-                    .with_color(appearance.theme().accent().into())
+                    .with_color(appearance.theme().nonactive_ui_text_color().into())
                     .soft_wrap(true)
                     .finish(),
                 );
@@ -2391,6 +2563,11 @@ impl ProviderSetupView {
                 },
                 appearance.theme().active_ui_text_color().into_solid(),
             ),
+            DiscoveryState::Succeeded => (
+                "Connection succeeded. Finish to save this provider. Models will appear in its panel."
+                    .to_string(),
+                appearance.theme().active_ui_text_color().into_solid(),
+            ),
             DiscoveryState::Failed(error) => (error.clone(), appearance.theme().ui_error_color()),
         };
         let mut column = Flex::column()
@@ -2490,7 +2667,8 @@ impl ProviderSetupView {
             ProviderSetupProviderType::SuperGrok => {
                 (Icon::OpenAILogo, crate::terminal::cli_agent::OPENAI_COLOR)
             }
-            ProviderSetupProviderType::Anthropic => {
+            ProviderSetupProviderType::Anthropic
+            | ProviderSetupProviderType::ClaudeSubscription => {
                 (Icon::ClaudeLogo, crate::ai::blocklist::CLAUDE_ORANGE)
             }
             ProviderSetupProviderType::Gemini | ProviderSetupProviderType::VertexAI => {
@@ -2845,13 +3023,19 @@ impl ProviderSetupView {
                         .is_some_and(|key| !key.trim().is_empty())
             }
             ProviderSetupProviderType::LiteLLM => !self.draft_base_url.trim().is_empty(),
-            ProviderSetupProviderType::Anthropic => {
+            ProviderSetupProviderType::ClaudeSubscription => {
                 self.draft_api_key.as_deref().is_some_and(|key| {
                     if crate::ai::claude_subscription::is_stored_credential(key) {
                         self.claude_credentials_available
                     } else {
-                        !key.trim().is_empty()
+                        crate::ai::claude_subscription::is_subscription_credential(key)
                     }
+                })
+            }
+            ProviderSetupProviderType::Anthropic => {
+                self.draft_api_key.as_deref().is_some_and(|key| {
+                    !key.trim().is_empty()
+                        && !crate::ai::claude_subscription::is_subscription_credential(key)
                 })
             }
             ProviderSetupProviderType::Gemini => self
@@ -2887,6 +3071,7 @@ impl ProviderSetupView {
             | ProviderSetupProviderType::ChatGPTSubscription
             | ProviderSetupProviderType::SuperGrok
             | ProviderSetupProviderType::Anthropic
+            | ProviderSetupProviderType::ClaudeSubscription
             | ProviderSetupProviderType::Gemini
             | ProviderSetupProviderType::VertexAI => !self.draft_models.is_empty(),
             ProviderSetupProviderType::Bedrock => {
@@ -2922,7 +3107,7 @@ impl ProviderSetupView {
                 !matches!(self.discovery_state, DiscoveryState::Loading)
                     && self.is_configure_valid()
             }
-            ProviderSetupStep::Models => self.has_model_catalog(),
+            ProviderSetupStep::Models => !self.settings_flow && self.has_model_catalog(),
         }
     }
 
@@ -2992,21 +3177,36 @@ impl ProviderSetupView {
     }
 
     fn render_step_indicator(&self, appearance: &Appearance) -> Box<dyn galaxyui::Element> {
-        let locked_steps = [
-            (ProviderSetupStep::Configure, "Configure"),
-            (ProviderSetupStep::Discover, "Test"),
-            (ProviderSetupStep::Models, "Models"),
-        ];
-        let selectable_steps = [
-            (ProviderSetupStep::ProviderType, "Provider"),
-            (ProviderSetupStep::Configure, "Configure"),
-            (ProviderSetupStep::Discover, "Test"),
-            (ProviderSetupStep::Models, "Models"),
-        ];
-        let steps: &[(ProviderSetupStep, &str)] = if self.provider_type_locked {
-            &locked_steps
+        let locked_steps = if self.settings_flow {
+            &[
+                (ProviderSetupStep::Configure, "Configure"),
+                (ProviderSetupStep::Discover, "Test"),
+            ][..]
         } else {
-            &selectable_steps
+            &[
+                (ProviderSetupStep::Configure, "Configure"),
+                (ProviderSetupStep::Discover, "Test"),
+                (ProviderSetupStep::Models, "Models"),
+            ][..]
+        };
+        let selectable_steps = if self.settings_flow {
+            &[
+                (ProviderSetupStep::ProviderType, "Provider"),
+                (ProviderSetupStep::Configure, "Configure"),
+                (ProviderSetupStep::Discover, "Test"),
+            ][..]
+        } else {
+            &[
+                (ProviderSetupStep::ProviderType, "Provider"),
+                (ProviderSetupStep::Configure, "Configure"),
+                (ProviderSetupStep::Discover, "Test"),
+                (ProviderSetupStep::Models, "Models"),
+            ][..]
+        };
+        let steps: &[(ProviderSetupStep, &str)] = if self.provider_type_locked {
+            locked_steps
+        } else {
+            selectable_steps
         };
         Flex::row()
             .with_spacing(10.)
@@ -3059,7 +3259,8 @@ impl TypedActionView for ProviderSetupView {
 
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         match action {
-            ProviderSetupViewAction::SelectProvider(kind) => {
+            ProviderSetupViewAction::SelectProviderFromDropdown(kind)
+            | ProviderSetupViewAction::SelectProvider(kind) => {
                 if !Self::supports_provider(*kind) {
                     return;
                 }
@@ -3108,9 +3309,12 @@ impl TypedActionView for ProviderSetupView {
                 }
                 ProviderSetupStep::Configure => self.begin_discovery(ctx),
                 ProviderSetupStep::Discover => {
-                    if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
+                    if matches!(self.discovery_state, DiscoveryState::Succeeded) {
+                        self.save_settings_flow(ctx);
+                    } else if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
                         if self.provider_type == ProviderSetupProviderType::SuperGrok
                             && !self.draft_models.is_empty()
+                            && !self.settings_flow
                         {
                             self.jump_to_step(ProviderSetupStep::Models, ctx);
                         } else {
@@ -3124,12 +3328,16 @@ impl TypedActionView for ProviderSetupView {
                     | ProviderSetupProviderType::ChatGPTSubscription
                     | ProviderSetupProviderType::SuperGrok
                     | ProviderSetupProviderType::Anthropic
+                    | ProviderSetupProviderType::ClaudeSubscription
                     | ProviderSetupProviderType::Gemini
                     | ProviderSetupProviderType::VertexAI => {
                         if self.draft_name.trim().is_empty()
                             || !self.draft_models.iter().any(|model| model.enabled)
-                            || (self.provider_type == ProviderSetupProviderType::Anthropic
-                                && !self.is_configure_valid())
+                            || (matches!(
+                                self.provider_type,
+                                ProviderSetupProviderType::Anthropic
+                                    | ProviderSetupProviderType::ClaudeSubscription
+                            ) && !self.is_configure_valid())
                         {
                             return;
                         }
@@ -3334,13 +3542,14 @@ fn provider_type_label(kind: ProviderSetupProviderType) -> &'static str {
     match kind {
         ProviderSetupProviderType::OpenAI => "OpenAI",
         ProviderSetupProviderType::LiteLLM => "LiteLLM",
-        ProviderSetupProviderType::ChatGPTSubscription => "ChatGPT subscription",
-        ProviderSetupProviderType::SuperGrok => "xAI SuperGrok subscription",
-        ProviderSetupProviderType::Anthropic => "Anthropic",
+        ProviderSetupProviderType::ChatGPTSubscription => "ChatGPT Subscription",
+        ProviderSetupProviderType::SuperGrok => "xAI SuperGrok Subscription",
+        ProviderSetupProviderType::Anthropic => "Anthropic API",
+        ProviderSetupProviderType::ClaudeSubscription => "Claude Code Subscription",
         ProviderSetupProviderType::Gemini => "Google Gemini",
         ProviderSetupProviderType::VertexAI => "Google Vertex AI",
         ProviderSetupProviderType::Bedrock => "AWS Bedrock",
-        ProviderSetupProviderType::Acp => "Claude Code",
+        ProviderSetupProviderType::Acp => "ACP agent",
     }
 }
 
