@@ -303,6 +303,8 @@ pub enum WorkspaceAction {
     SelectNewSessionMenuItem(NewSessionMenuItem),
     AutoupdateFailureLink,
     ApplyUpdate,
+    ShowUpdateDetails,
+    SkipUpdateVersion,
     LogOut,
     CopyVersion(&'static str),
     DownloadNewVersion,
@@ -1039,6 +1041,8 @@ impl WorkspaceAction {
             // restarted, the user can continue working
             AutoupdateFailureLink
             | ApplyUpdate
+            | ShowUpdateDetails
+            | SkipUpdateVersion
             | CopyVersion(_)
             | DownloadNewVersion
             | ConfigureKeybindingSettings { .. }

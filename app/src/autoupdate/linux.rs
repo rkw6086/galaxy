@@ -21,6 +21,7 @@ lazy_static::lazy_static! {
     /// the relaunch logic.
     static ref CURRENT_EXE: std::io::Result<PathBuf> = std::env::current_exe();
     static ref GALAXY_PACKAGE: parking_lot::Mutex<Option<Arc<GalaxyPackage>>> = parking_lot::Mutex::new(None);
+    static ref LINUX_INSTALL_KIND: parking_lot::Mutex<Option<LinuxInstallKind>> = parking_lot::Mutex::new(None);
 }
 
 struct GalaxyPackage {
@@ -46,10 +47,138 @@ pub(super) fn install_failure_message(error: &anyhow::Error) -> &'static str {
         .downcast_ref::<PackageInstallFailure>()
         .and_then(|failure| failure.0.code());
     match code {
-        Some(126) => "Administrator approval was cancelled. Check for updates to try again.",
-        Some(127) => "Galaxy could not start the installer with administrator access. Try again from your desktop or download the package from GitHub.",
-        _ => "Galaxy could not install the update. Check for updates to try again, or download the release from GitHub.",
+        Some(126) => "Administrator approval was cancelled. You can try installing again.",
+        Some(127) => "Galaxy could not start the installer with administrator access. You can try installing again, or download the package from GitHub.",
+        _ => "Galaxy could not install the update. You can try installing again, or download the release from GitHub.",
     }
+}
+
+const PACKAGED_EXECUTABLE: &str = "/opt/galaxy/galaxy-oss/galaxy-oss";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LinuxInstallKind {
+    PackageReady,
+    Portable,
+    MissingPkexec,
+    MissingAptGet,
+    PackageNotRegistered,
+    UnexpectedExecutablePath,
+}
+
+pub(crate) fn classify_linux_install(
+    executable: Option<&Path>,
+    pkexec_present: bool,
+    apt_get_present: bool,
+    package_installed: bool,
+) -> LinuxInstallKind {
+    let packaged_path = executable.is_some_and(|path| path == Path::new(PACKAGED_EXECUTABLE));
+    if !packaged_path {
+        return if package_installed {
+            LinuxInstallKind::UnexpectedExecutablePath
+        } else {
+            LinuxInstallKind::Portable
+        };
+    }
+    if !package_installed {
+        return LinuxInstallKind::PackageNotRegistered;
+    }
+    if !pkexec_present {
+        return LinuxInstallKind::MissingPkexec;
+    }
+    if !apt_get_present {
+        return LinuxInstallKind::MissingAptGet;
+    }
+    LinuxInstallKind::PackageReady
+}
+
+pub(crate) fn linux_manual_update_reason(kind: LinuxInstallKind) -> &'static str {
+    match kind {
+        LinuxInstallKind::PackageReady => {
+            "Galaxy can install this update from the downloaded package."
+        }
+        LinuxInstallKind::Portable => {
+            "This is a portable Galaxy copy, which is updated by downloading the new archive. Extract it and replace this copy."
+        }
+        LinuxInstallKind::MissingPkexec => {
+            "This .deb install can't ask for administrator approval because pkexec is missing. Download the new .deb and install it with APT."
+        }
+        LinuxInstallKind::MissingAptGet => {
+            "This .deb install can't run the package installer because apt-get is missing. Download the new .deb and install it with APT."
+        }
+        LinuxInstallKind::PackageNotRegistered => {
+            "Galaxy is not registered as the galaxy-oss Debian package, so it can't install the update itself. Download the new .deb and install it with APT."
+        }
+        LinuxInstallKind::UnexpectedExecutablePath => {
+            "This Galaxy copy is not running from the packaged install location. Download the matching release file for how Galaxy was installed and replace this copy."
+        }
+    }
+}
+
+async fn package_is_installed() -> bool {
+    command::r#async::Command::new("/usr/bin/dpkg-query")
+        .args(["--show", "--showformat=${db:Status-Status}", "galaxy-oss"])
+        .output()
+        .await
+        .is_ok_and(|output| output.status.success() && output.stdout == b"installed")
+}
+
+fn packaged_executable_path() -> bool {
+    CURRENT_EXE
+        .as_ref()
+        .is_ok_and(|path| path == Path::new(PACKAGED_EXECUTABLE))
+}
+
+pub(crate) fn uses_portable_update_asset_for(kind: LinuxInstallKind) -> bool {
+    match kind {
+        LinuxInstallKind::Portable | LinuxInstallKind::UnexpectedExecutablePath => true,
+        LinuxInstallKind::PackageReady
+        | LinuxInstallKind::MissingPkexec
+        | LinuxInstallKind::MissingAptGet
+        | LinuxInstallKind::PackageNotRegistered => false,
+    }
+}
+
+pub(crate) async fn refresh_linux_install_kind() -> LinuxInstallKind {
+    let kind = classify_linux_install(
+        CURRENT_EXE.as_ref().ok().map(PathBuf::as_path),
+        Path::new("/usr/bin/pkexec").is_file(),
+        Path::new("/usr/bin/apt-get").is_file(),
+        package_is_installed().await,
+    );
+    *LINUX_INSTALL_KIND.lock() = Some(kind);
+    kind
+}
+
+pub(crate) fn cached_linux_install_kind() -> Option<LinuxInstallKind> {
+    *LINUX_INSTALL_KIND.lock()
+}
+
+pub(crate) fn uses_portable_update_asset() -> bool {
+    cached_linux_install_kind()
+        .map(uses_portable_update_asset_for)
+        .unwrap_or_else(|| !packaged_executable_path())
+}
+
+pub(crate) fn can_retry_package_download() -> bool {
+    cached_linux_install_kind() == Some(LinuxInstallKind::PackageReady)
+}
+
+pub(super) fn staged_package_available() -> bool {
+    GALAXY_PACKAGE.lock().is_some()
+}
+
+pub(crate) fn debug_install_summary() -> String {
+    let package_installed = command::blocking::Command::new("/usr/bin/dpkg-query")
+        .args(["--show", "--showformat=${db:Status-Status}", "galaxy-oss"])
+        .output()
+        .is_ok_and(|output| output.status.success() && output.stdout == b"installed");
+    let kind = classify_linux_install(
+        CURRENT_EXE.as_ref().ok().map(PathBuf::as_path),
+        Path::new("/usr/bin/pkexec").is_file(),
+        Path::new("/usr/bin/apt-get").is_file(),
+        package_installed,
+    );
+    format!("{kind:?}: {}", linux_manual_update_reason(kind))
 }
 
 fn create_update_directory() -> std::io::Result<tempfile::TempDir> {
@@ -63,18 +192,7 @@ fn create_update_directory() -> std::io::Result<tempfile::TempDir> {
 
 async fn supports_galaxy_package_install() -> bool {
     // A portable installation must not silently install a second system copy.
-    let expected = Path::new("/opt/galaxy/galaxy-oss/galaxy-oss");
-    if !CURRENT_EXE.as_ref().is_ok_and(|path| path == expected)
-        || !Path::new("/usr/bin/pkexec").is_file()
-        || !Path::new("/usr/bin/apt-get").is_file()
-    {
-        return false;
-    }
-    command::r#async::Command::new("/usr/bin/dpkg-query")
-        .args(["--show", "--showformat=${db:Status-Status}", "galaxy-oss"])
-        .output()
-        .await
-        .is_ok_and(|output| output.status.success() && output.stdout == b"installed")
+    refresh_linux_install_kind().await == LinuxInstallKind::PackageReady
 }
 
 pub(super) async fn download_update_and_cleanup(
@@ -84,8 +202,11 @@ pub(super) async fn download_update_and_cleanup(
     progress: async_channel::Sender<u64>,
 ) -> Result<DownloadReady> {
     if let Some(update) = &version_info.galaxy_update {
-        if !update.asset_name.ends_with("_amd64.deb") || !supports_galaxy_package_install().await {
-            return Ok(DownloadReady::NeedsAuthorization);
+        let kind = refresh_linux_install_kind().await;
+        if !update.asset_name.ends_with("_amd64.deb") || kind != LinuxInstallKind::PackageReady {
+            return Ok(DownloadReady::NeedsAuthorization {
+                reason: linux_manual_update_reason(kind).to_owned(),
+            });
         }
         let directory = create_update_directory()?;
         let path = directory.path().join("galaxy-update.deb");
@@ -101,12 +222,14 @@ pub(super) async fn download_update_and_cleanup(
         bail!("Galaxy updates require signed release metadata");
     }
     match UpdateMethod::detect() {
-        UpdateMethod::Unknown => Ok(DownloadReady::NeedsAuthorization),
+        UpdateMethod::Unknown => Ok(DownloadReady::NeedsAuthorization {
+            reason: "Galaxy cannot install this update automatically. Download the release and install it manually.".to_owned(),
+        }),
         UpdateMethod::AppImage(appimage_path) => {
             appimage::download_update_and_cleanup(version_info, &appimage_path, client).await
         }
         UpdateMethod::PackageManager(package_manager) => {
-            log::info!("Detected that Warp was installed using {package_manager:?}");
+            log::info!("Detected that Galaxy was installed using {package_manager:?}");
             Ok(DownloadReady::Yes)
         }
     }
@@ -306,7 +429,7 @@ mod appimage {
             command.env("WARP_CHANNEL_VERSIONS_PATH", path);
         }
 
-        log::info!("Relaunching warp for update...");
+        log::info!("Relaunching Galaxy for update...");
         command.spawn()?;
         Ok(())
     }
@@ -455,7 +578,7 @@ mod package_manager {
             command.env("WARP_CHANNEL_VERSIONS_PATH", path);
         }
 
-        log::info!("Relaunching warp for update...");
+        log::info!("Relaunching Galaxy for update...");
         command.spawn()?;
         Ok(())
     }

@@ -27,7 +27,10 @@ const MAX_MANIFEST: usize = 64 * 1024;
 const MAX_PAYLOAD: u64 = 2 * 1024 * 1024 * 1024;
 const NORMAL_INTERVAL: i64 = 6 * 60 * 60;
 const MANUAL_INTERVAL: i64 = 5 * 60;
+pub(super) const CHECK_COOLDOWN_MESSAGE: &str =
+    "Galaxy checked for updates recently. The last signed result is still current.";
 static CHECK_LOCK: futures::lock::Mutex<()> = futures::lock::Mutex::new(());
+static RELEASE_NOTES: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
 lazy_static! {
     static ref SOURCE: Regex = Regex::new(r"^[0-9a-f]{40}$").unwrap();
@@ -128,6 +131,117 @@ pub fn release_page(version: Option<&VersionInfo>) -> String {
     } else {
         format!("{RELEASES}/latest")
     }
+}
+
+pub fn skip_key(version: &VersionInfo) -> Option<String> {
+    let update = version.galaxy_update.as_ref()?;
+    if update.channel == "beta" {
+        Some(format!("beta:{}", update.source_commit))
+    } else {
+        Some(format!("stable:{}", version.version))
+    }
+}
+
+pub fn skipped_matches(skipped: &str, version: &VersionInfo) -> bool {
+    skip_key(version).as_deref() == Some(skipped)
+}
+
+fn skip_path() -> Result<std::path::PathBuf> {
+    Ok(cache_directory()?.join("skipped.json"))
+}
+
+pub fn read_skipped_version() -> Option<String> {
+    read_skipped_version_from(&skip_path().ok()?)
+}
+
+pub fn read_skipped_version_from(path: &Path) -> Option<String> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 4096 {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    value
+        .get("skipped")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn write_skipped_version(key: &str) -> Result<()> {
+    write_skipped_version_to(&skip_path()?, key)
+}
+
+pub fn write_skipped_version_to(path: &Path, key: &str) -> Result<()> {
+    let parent = path.parent().context("Skipped update path has no parent")?;
+    std::fs::create_dir_all(parent)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(
+        temporary.as_file_mut(),
+        &serde_json::json!({ "skipped": key }),
+    )?;
+    temporary.as_file_mut().sync_all()?;
+    temporary.persist(path)?;
+    Ok(())
+}
+
+pub fn sanitize_release_notes(body: &str) -> String {
+    body.lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            !(trimmed.starts_with("<!-- galaxy-") && trimmed.ends_with("-->"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
+pub async fn fetch_release_notes(version: &VersionInfo) -> Result<String> {
+    ensure!(
+        is_galaxy_updater(),
+        "Release notes are available in installed Galaxy release builds."
+    );
+    let update = version
+        .galaxy_update
+        .as_ref()
+        .context("Galaxy update identity is unavailable")?;
+    validate_update(update)?;
+    if let Ok(cache) = RELEASE_NOTES.lock() {
+        if let Some((tag, notes)) = cache.as_ref() {
+            if tag == &update.tag {
+                return Ok(notes.clone());
+            }
+        }
+    }
+    let release = current_release(&client()?).await?;
+    ensure!(
+        release.tag_name == update.tag,
+        "Release notes belong to another update."
+    );
+    let notes = sanitize_release_notes(release.body.as_deref().unwrap_or(""));
+    if let Ok(mut cache) = RELEASE_NOTES.lock() {
+        *cache = Some((release.tag_name, notes.clone()));
+    }
+    Ok(notes)
+}
+
+/// Direct download of the signed package that matches this installation.
+///
+/// Portable Linux copies receive the archive URL, never the `.deb`. Falls back
+/// to the release page when the cached update cannot be revalidated.
+pub fn manual_download_url(version: Option<&VersionInfo>) -> String {
+    if let Some(update) = version.and_then(|version| version.galaxy_update.as_ref()) {
+        if validate_update(update).is_ok() {
+            return update.asset_url.clone();
+        }
+    }
+    release_page(version)
+}
+
+pub(super) fn is_check_cooldown_error(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.to_string() == CHECK_COOLDOWN_MESSAGE)
 }
 
 fn clock() -> i64 {
@@ -408,7 +522,20 @@ fn platform() -> Result<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Ok("macos-aarch64"),
         ("windows", "x86_64") => Ok("windows-x86_64"),
-        ("linux", "x86_64") => Ok("linux-x86_64"),
+        ("linux", "x86_64") => {
+            #[cfg(target_os = "linux")]
+            {
+                if super::linux::uses_portable_update_asset() {
+                    Ok("linux-portable-x86_64")
+                } else {
+                    Ok("linux-x86_64")
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                Ok("linux-x86_64")
+            }
+        }
         _ => bail!("No Galaxy update package is available for this platform."),
     }
 }
@@ -636,7 +763,63 @@ async fn fetch_from_github(client: &Client) -> Result<VersionInfo> {
         asset_sha256: selected.sha256.clone(),
         asset_url: selected_asset.browser_download_url.clone(),
     });
+    if let Ok(mut cache) = RELEASE_NOTES.lock() {
+        *cache = Some((
+            version_info
+                .galaxy_update
+                .as_ref()
+                .map(|update| update.tag.clone())
+                .unwrap_or_default(),
+            sanitize_release_notes(body),
+        ));
+    }
     Ok(version_info)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CachedCheck {
+    Reuse,
+    Fetch,
+    Cooldown,
+    RateLimited,
+}
+
+fn cached_version_is_reusable(
+    cache: &CheckCache,
+    installed_commit: Option<&str>,
+    cached_version_valid: bool,
+) -> bool {
+    cached_version_valid
+        && cache.version.is_some()
+        && cache.checked_for_commit.as_deref() == installed_commit
+}
+
+fn cached_check_decision(
+    manual: bool,
+    now: i64,
+    cache: &CheckCache,
+    installed_commit: Option<&str>,
+    cached_version_valid: bool,
+) -> CachedCheck {
+    let reusable = cached_version_is_reusable(cache, installed_commit, cached_version_valid);
+    let attempted_recently = now.saturating_sub(cache.attempted_at) < MANUAL_INTERVAL;
+    if reusable {
+        let checked_recently = now.saturating_sub(cache.checked_at) < NORMAL_INTERVAL;
+        if (!manual && checked_recently) || (manual && attempted_recently) {
+            return CachedCheck::Reuse;
+        }
+    }
+    if cache.blocked_until > now {
+        return CachedCheck::RateLimited;
+    }
+    if attempted_recently {
+        return if reusable {
+            CachedCheck::Reuse
+        } else {
+            CachedCheck::Cooldown
+        };
+    }
+    CachedCheck::Fetch
 }
 
 pub async fn fetch_version(manual: bool) -> Result<VersionInfo> {
@@ -653,25 +836,26 @@ pub async fn fetch_version(manual: bool) -> Result<VersionInfo> {
         cache.version = None;
     }
     cache.blocked_until = cache.blocked_until.min(now + 86400);
-    ensure!(
-        cache.blocked_until <= now,
-        "GitHub updates are temporarily rate limited. Try again after the cooldown."
-    );
     let installed_commit = (track()? == "beta").then_some(build_info::SOURCE_COMMIT);
-    if !manual
-        && cache.checked_for_commit.as_deref() == installed_commit
-        && now.saturating_sub(cache.checked_at) < NORMAL_INTERVAL
-    {
-        if let Some(version) = cache.version.as_ref() {
-            if validate_version(version).is_ok() {
-                return Ok(version.clone());
-            }
+    let cached_version_valid = cache
+        .version
+        .as_ref()
+        .is_some_and(|version| validate_version(version).is_ok());
+    match cached_check_decision(manual, now, &cache, installed_commit, cached_version_valid) {
+        CachedCheck::Reuse => {
+            return Ok(cache
+                .version
+                .clone()
+                .expect("reusable update cache includes a signed version"));
         }
+        CachedCheck::RateLimited => {
+            bail!("GitHub updates are temporarily rate limited. Try again after the cooldown.");
+        }
+        CachedCheck::Cooldown => {
+            bail!("{CHECK_COOLDOWN_MESSAGE}");
+        }
+        CachedCheck::Fetch => {}
     }
-    ensure!(
-        now.saturating_sub(cache.attempted_at) >= MANUAL_INTERVAL,
-        "Galaxy checked recently. Try again in a few minutes."
-    );
     cache.attempted_at = now;
     write_cache(&cache)?;
     let result = fetch_from_github(&client()?).await;
@@ -830,3 +1014,7 @@ pub async fn download_verified(
     verify_download(version, path)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "github_tests.rs"]
+mod tests;

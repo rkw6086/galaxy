@@ -15,6 +15,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
         "Source commit: {}",
         crate::build_info::source_revision_label()
     );
+    println!(
+        "Channel: {}",
+        ChannelState::channel().local_control_channel_name()
+    );
 
     #[cfg(not(windows))]
     {
@@ -23,10 +27,16 @@ pub(crate) fn run() -> anyhow::Result<()> {
     }
 
     #[cfg(target_os = "linux")]
-    println!(
-        "Package type: {:?}",
-        crate::autoupdate::linux::UpdateMethod::detect()
-    );
+    {
+        println!(
+            "Package type: {:?}",
+            crate::autoupdate::linux::UpdateMethod::detect()
+        );
+        println!(
+            "Galaxy Linux install: {}",
+            crate::autoupdate::linux::debug_install_summary()
+        );
+    }
 
     #[cfg_attr(windows, expect(unused_mut))]
     #[cfg_attr(any(target_os = "macos", target_family = "wasm"), expect(unused))]

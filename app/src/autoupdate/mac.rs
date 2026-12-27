@@ -681,7 +681,9 @@ async fn download_and_extract_binary(
         .await
         .unwrap_or(true);
     if needs_authorization {
-        return Ok(DownloadReady::NeedsAuthorization);
+        return Ok(DownloadReady::NeedsAuthorization {
+            reason: "Galaxy cannot replace the installed app because its location is not writable. Download the signed DMG and install it manually.".to_owned(),
+        });
     }
 
     log::info!(

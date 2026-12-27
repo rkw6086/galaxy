@@ -213,10 +213,24 @@ pub(super) async fn download_update_and_cleanup(
     Ok(DownloadReady::Yes)
 }
 
-const UPDATE_LOG_FILENAME: &str = "warp_update.log";
+const UPDATE_LOG_FILENAME: &str = "galaxy_update.log";
+const LEGACY_UPDATE_LOG_FILENAME: &str = "warp_update.log";
 
 fn autoupdate_log_file() -> Result<PathBuf> {
     galaxy_logging::log_directory().map(|dir| dir.join(UPDATE_LOG_FILENAME))
+}
+
+fn existing_autoupdate_log_file() -> Result<PathBuf> {
+    let directory = galaxy_logging::log_directory()?;
+    let current = directory.join(UPDATE_LOG_FILENAME);
+    if current.exists() {
+        return Ok(current);
+    }
+    let legacy = directory.join(LEGACY_UPDATE_LOG_FILENAME);
+    if legacy.exists() {
+        return Ok(legacy);
+    }
+    Ok(current)
 }
 
 fn parse_exit_code_after_marker(contents_lowercase: &[u8], failed_marker: &[u8]) -> Option<i32> {
@@ -264,7 +278,7 @@ fn parse_minidump_cleanup_exit_code(contents_lowercase: &[u8]) -> Option<i32> {
 /// Sends telemetry for specific known issues.
 /// The log file is renamed after processing to avoid duplicate reports on subsequent launches.
 pub(super) fn check_and_report_update_errors(ctx: &mut AppContext) {
-    let log_path = match autoupdate_log_file() {
+    let log_path = match existing_autoupdate_log_file() {
         Ok(path) => path,
         Err(e) => {
             log::warn!("Failed to determine autoupdate log file path: {e:#}");
@@ -310,8 +324,13 @@ pub(super) fn check_and_report_update_errors(ctx: &mut AppContext) {
     }
 
     // Fired when the mutex polling loop timed out and a force-kill was attempted.
-    let has_mutex_timeout =
-        memchr::memmem::find(&contents_lowercase, b"warp mutex still held after timeout").is_some();
+    let has_mutex_timeout = memchr::memmem::find(
+        &contents_lowercase,
+        b"galaxy mutex still held after timeout",
+    )
+    .is_some()
+        || memchr::memmem::find(&contents_lowercase, b"warp mutex still held after timeout")
+            .is_some();
     if has_mutex_timeout {
         crate::send_telemetry_sync_from_app_ctx!(TelemetryEvent::AutoupdateMutexTimeout, ctx);
     }
@@ -369,7 +388,7 @@ pub(super) fn relaunch() -> Result<()> {
         }
     };
 
-    // The Inno Setup install wizard will run without user input. It will re-launch Warp after
+    // The Inno Setup install wizard will run without user input. It will re-launch Galaxy after
     // installing the update files.
     // https://jrsoftware.org/ishelp/index.php?topic=setupcmdline
     Command::new(&installer_path)
@@ -386,8 +405,8 @@ pub(super) fn relaunch() -> Result<()> {
             "/NORESTART",
             &log_arg,
             "/update=1",
-            // Do not forcibly kill Warp via RestartManager. The installer will wait for
-            // Warp to exit naturally by polling the single-instance mutex instead.
+            // Do not forcibly kill Galaxy via RestartManager. The installer will wait for
+            // Galaxy to exit naturally by polling the single-instance mutex instead.
             "/NOCLOSEAPPLICATIONS",
             &format!("/DIR={}", install_dir.display()),
         ])

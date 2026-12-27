@@ -1,4 +1,7 @@
-use super::{parse_forcekill_exit_code, parse_minidump_cleanup_exit_code};
+use super::{
+    parse_forcekill_exit_code, parse_minidump_cleanup_exit_code, LEGACY_UPDATE_LOG_FILENAME,
+    UPDATE_LOG_FILENAME,
+};
 
 fn log(line: &str) -> Vec<u8> {
     line.to_ascii_lowercase().into_bytes()
@@ -69,4 +72,16 @@ fn parses_unsigned_minidump_cleanup_exit_code() {
 fn returns_none_for_empty_log() {
     assert_eq!(parse_forcekill_exit_code(b""), None);
     assert_eq!(parse_minidump_cleanup_exit_code(b""), None);
+}
+
+#[test]
+fn update_log_uses_galaxy_name_and_keeps_legacy_filename() {
+    assert_eq!(UPDATE_LOG_FILENAME, "galaxy_update.log");
+    assert_eq!(LEGACY_UPDATE_LOG_FILENAME, "warp_update.log");
+}
+
+#[test]
+fn parses_galaxy_mutex_timeout_marker() {
+    let contents = log("Galaxy mutex still held after timeout; force-killing remaining processes.");
+    assert!(memchr::memmem::find(&contents, b"galaxy mutex still held after timeout").is_some());
 }

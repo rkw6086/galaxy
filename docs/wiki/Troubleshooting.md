@@ -10,7 +10,8 @@ Start by recording the exact Galaxy version or Beta commit from **Settings → A
 - For Debian/Ubuntu, install the downloaded `.deb` with APT to resolve declared dependencies and register the desktop launcher.
 - The current Windows installer is unsigned. Mac signing does not supply a Windows publisher certificate.
 - Stable builds follow stable updates. Beta builds follow Beta. If you still use Nightly, [install Beta](https://github.com/rkw6086/galaxy/releases/tag/beta) once to resume updates. Local builds and old versions without updater support may require a manual official installation.
-- Linux automatic package updates need the canonical packaged installation, `galaxy-oss` package registration, `apt-get`, `pkexec`, and a functioning desktop authorization agent. A password is handled by the OS, not read by Galaxy. If that path is unavailable, use the offered download/manual-install path.
+- Linux automatic package updates need the canonical packaged installation, `galaxy-oss` package registration, `apt-get`, `pkexec`, and a functioning desktop authorization agent. A password is handled by the OS, not read by Galaxy. If that path is unavailable, Galaxy reports the specific reason: for example, a portable copy must download the new `.tar.gz` archive, and a `.deb` install without `pkexec` must download the new `.deb` and install it with APT.
+- After a cancelled administrator prompt or a failed package install, use **Install update and restart** to retry with the package Galaxy already downloaded. A manual **Check for updates** within five minutes reuses the last signed result instead of reporting a failed check.
 
 See [Installation and updates](https://github.com/rkw6086/galaxy/wiki/Installation-and-Updates) for the normal procedure. Do not remove quarantine or security checks merely because an installer failed; first identify whether you have the current official package and its exact error.
 
