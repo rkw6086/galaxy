@@ -1,7 +1,6 @@
 .PHONY: run clean deploy install
 
 run:
-	cargo build --package galaxy-intro
 	cargo run --bin galaxy-oss --features gui
 
 # Explicit cleanup; deploy and install preserve Cargo build artifacts.

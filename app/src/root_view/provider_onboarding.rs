@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 
 use galaxy_core::ui::appearance::Appearance;
-use galaxy_core::ui::icons::galaxy_brand_image;
 use galaxyui::elements::{
     Align, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Expanded, Flex, ParentElement, Radius, ScrollbarWidth, Text,
@@ -66,7 +65,7 @@ const LESSONS: &[Lesson] = &[
 
 pub(super) fn init(app: &mut AppContext) {
     use galaxyui::keymap::macros::*;
-    use ProviderOnboardingAction::{ActivateFocused, Back, CycleFocus, ToggleMusic};
+    use ProviderOnboardingAction::{ActivateFocused, Back, CycleFocus};
     app.register_fixed_bindings(
         [
             ("tab", CycleFocus { backwards: false }),
@@ -79,22 +78,14 @@ pub(super) fn init(app: &mut AppContext) {
         .into_iter()
         .map(|(key, action)| FixedBinding::new(key, action, id!(NAVIGATION))),
     );
-    app.register_fixed_bindings([
-        FixedBinding::new("escape", Back, id!(EDITING)),
-        FixedBinding::new("ctrl-alt-m", ToggleMusic, id!(EDITING)),
-        FixedBinding::new("ctrl-alt-m", ToggleMusic, id!(NAVIGATION)),
-    ]);
+    app.register_fixed_bindings([FixedBinding::new("escape", Back, id!(EDITING))]);
 }
 
 pub(super) enum ProviderOnboardingEvent {
-    ContinueWithoutIntro,
-    ToggleMusic,
     Completed,
 }
 
 enum Step {
-    OpeningIntro,
-    IntroFallback,
     Providers,
     Editor(ViewHandle<ProviderConnectionEditor>),
     Lesson(usize),
@@ -102,8 +93,6 @@ enum Step {
 
 #[derive(Clone, Copy)]
 enum Button {
-    ContinueWithoutIntro,
-    FallbackNext,
     Connect,
     AddAnother,
     SkipProvider,
@@ -115,8 +104,7 @@ enum Button {
 impl Button {
     fn label(self) -> &'static str {
         match self {
-            Self::ContinueWithoutIntro => "Continue to guide",
-            Self::FallbackNext | Self::Next => "Next",
+            Self::Next => "Next",
             Self::Connect => "Connect a provider",
             Self::AddAnother => "Add another provider",
             Self::SkipProvider => "Skip provider setup",
@@ -133,7 +121,6 @@ pub(super) enum ProviderOnboardingAction {
     Back,
     CycleFocus { backwards: bool },
     ActivateFocused,
-    ToggleMusic,
 }
 
 pub(super) struct ProviderOnboardingView {
@@ -142,7 +129,6 @@ pub(super) struct ProviderOnboardingView {
     scroll: ClippedScrollStateHandle,
     primary: ViewHandle<ActionButton>,
     secondary: ViewHandle<ActionButton>,
-    music: ViewHandle<ActionButton>,
 }
 
 impl ProviderOnboardingView {
@@ -159,46 +145,15 @@ impl ProviderOnboardingView {
                 ActionButton::new(Button::SkipProvider.label(), SecondaryTheme)
                     .on_click(|ctx| ctx.dispatch_typed_action(ProviderOnboardingAction::Secondary))
             }),
-            music: ctx.add_typed_action_view(|_| {
-                ActionButton::new("Mute music", SecondaryTheme)
-                    .with_tooltip("Toggle tutorial music (Ctrl+Alt+M)")
-                    .on_click(|ctx| {
-                        ctx.dispatch_typed_action(ProviderOnboardingAction::ToggleMusic)
-                    })
-            }),
         }
-    }
-
-    pub(super) fn show_intro_pending(&mut self, ctx: &mut ViewContext<Self>) {
-        self.show(Step::OpeningIntro, ctx);
-    }
-
-    pub(super) fn show_intro_fallback(&mut self, ctx: &mut ViewContext<Self>) {
-        self.show(Step::IntroFallback, ctx);
     }
 
     pub(super) fn start_guide(&mut self, ctx: &mut ViewContext<Self>) {
         self.show(Step::Providers, ctx);
     }
 
-    pub(super) fn set_music_enabled(&mut self, enabled: bool, ctx: &mut ViewContext<Self>) {
-        self.music.update(ctx, |control, ctx| {
-            control.set_label(if enabled { "Mute music" } else { "Play music" }, ctx);
-        });
-    }
-
-    fn shows_music_control(&self) -> bool {
-        cfg!(feature = "gui")
-            && matches!(
-                self.step,
-                Step::Providers | Step::Editor(_) | Step::Lesson(_)
-            )
-    }
-
     fn buttons(&self) -> Option<(Button, Option<Button>)> {
         match self.step {
-            Step::OpeningIntro => Some((Button::ContinueWithoutIntro, None)),
-            Step::IntroFallback => Some((Button::FallbackNext, None)),
             Step::Editor(_) => None,
             Step::Providers if self.saved_providers.is_empty() => {
                 Some((Button::Connect, Some(Button::SkipProvider)))
@@ -240,21 +195,18 @@ impl ProviderOnboardingView {
             Step::Lesson(0) => self.start_guide(ctx),
             Step::Lesson(index) => self.show(Step::Lesson(index - 1), ctx),
             Step::Editor(editor) => editor.update(ctx, |editor, ctx| editor.cancel(ctx)),
-            Step::OpeningIntro | Step::IntroFallback | Step::Providers => {}
+            Step::Providers => {}
         }
     }
 
     fn activate(&mut self, button: Button, ctx: &mut ViewContext<Self>) {
         match button {
-            Button::ContinueWithoutIntro | Button::FallbackNext => {
-                ctx.emit(ProviderOnboardingEvent::ContinueWithoutIntro);
-            }
             Button::Connect | Button::AddAnother => self.edit_provider(ctx),
             Button::SkipProvider => self.show(Step::Lesson(0), ctx),
             Button::Next => {
                 let next = match self.step {
                     Step::Lesson(index) => index + 1,
-                    _ => 0,
+                    Step::Providers | Step::Editor(_) => 0,
                 };
                 self.show(Step::Lesson(next), ctx);
             }
@@ -382,32 +334,14 @@ impl ProviderOnboardingView {
             .with_spacing(18.)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch);
         let page_number = match self.step {
-            Step::Providers | Step::Editor(_) => Some(1),
-            Step::Lesson(index) => Some(index + 2),
-            _ => None,
+            Step::Providers | Step::Editor(_) => 1,
+            Step::Lesson(index) => index + 2,
         };
-        if let Some(number) = page_number {
-            page.add_child(Self::description(
-                format!("Getting started · {} of {}", number, LESSONS.len() + 1),
-                appearance,
-            ));
-        }
+        page.add_child(Self::description(
+            format!("Getting started · {} of {}", page_number, LESSONS.len() + 1),
+            appearance,
+        ));
         match &self.step {
-            Step::OpeningIntro => page.add_child(Self::heading("Opening Galaxy…", appearance)),
-            Step::IntroFallback => {
-                page.add_child(
-                    Align::new(
-                        ConstrainedBox::new(galaxy_brand_image().finish())
-                            .with_width(92.)
-                            .with_height(92.)
-                            .finish(),
-                    )
-                    .left()
-                    .finish(),
-                );
-                page.add_child(Self::heading("Galaxy", appearance));
-                page.add_child(Self::description("The animated intro is unavailable. Continue to set up providers and learn the workspace.", appearance));
-            }
             Step::Providers if self.saved_providers.is_empty() => {
                 page.add_child(Self::heading("Connect a model provider", appearance));
                 page.add_child(Self::description("A provider supplies the models Galaxy uses for chat. You can also take the guide now and connect one later in Settings → Providers.", appearance));
@@ -477,9 +411,6 @@ impl ProviderOnboardingView {
                 controls.add_child(ChildView::new(&self.secondary).finish());
             }
         }
-        if self.shows_music_control() {
-            controls.add_child(ChildView::new(&self.music).finish());
-        }
         page.add_child(controls.finish());
         page.finish()
     }
@@ -494,31 +425,26 @@ impl TypedActionView for ProviderOnboardingView {
 
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         match action {
-            ProviderOnboardingAction::Back => return self.back(ctx),
-            ProviderOnboardingAction::ToggleMusic if self.shows_music_control() => {
-                return ctx.emit(ProviderOnboardingEvent::ToggleMusic);
+            ProviderOnboardingAction::Back => self.back(ctx),
+            ProviderOnboardingAction::Primary => {
+                if let Some((primary, _)) = self.buttons() {
+                    self.activate(primary, ctx);
+                }
             }
-            _ => (),
-        }
-        let Some((primary, secondary)) = self.buttons() else {
-            return;
-        };
-        match action {
-            ProviderOnboardingAction::Primary => self.activate(primary, ctx),
             ProviderOnboardingAction::Secondary => {
-                if let Some(button) = secondary {
+                if let Some((_, Some(button))) = self.buttons() {
                     self.activate(button, ctx);
                 }
             }
             ProviderOnboardingAction::CycleFocus { backwards } => {
+                let Some((_, secondary)) = self.buttons() else {
+                    return;
+                };
                 let mut buttons = vec![&self.primary];
                 if matches!(secondary, Some(Button::Back)) {
                     buttons.insert(0, &self.secondary);
                 } else if secondary.is_some() {
                     buttons.push(&self.secondary);
-                }
-                if self.shows_music_control() {
-                    buttons.push(&self.music);
                 }
                 let index = buttons
                     .iter()
@@ -528,17 +454,17 @@ impl TypedActionView for ProviderOnboardingView {
                 ctx.focus(buttons[(index + step) % buttons.len()]);
             }
             ProviderOnboardingAction::ActivateFocused => {
+                let Some((primary, secondary)) = self.buttons() else {
+                    return;
+                };
                 if self.primary.is_focused(ctx) {
                     self.activate(primary, ctx);
-                } else if self.music.is_focused(ctx) && self.shows_music_control() {
-                    ctx.emit(ProviderOnboardingEvent::ToggleMusic);
                 } else if self.secondary.is_focused(ctx) {
                     if let Some(button) = secondary {
                         self.activate(button, ctx);
                     }
                 }
             }
-            ProviderOnboardingAction::Back | ProviderOnboardingAction::ToggleMusic => {}
         }
     }
 }
