@@ -5547,7 +5547,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "addr",
  "aha-reqwest-eventsource",
