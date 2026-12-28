@@ -7,7 +7,7 @@ import path from 'node:path';
 import { copyWormholeHelpers, inspectWormholeHelpers, verifyWormholeHelpers } from './bundled-wormhole-helpers.mjs';
 
 const BUNDLE_ARGS = ['bundle', '--release', '--format', 'osx', '--bin', 'galaxy-oss', '--features', 'release_bundle,extern_plist'];
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -157,7 +157,7 @@ async function identity(root, env, run, home, platform, arch, bundleArgs) {
     cmd('xcrun', ['--show-sdk-version']),
     cmd('xcrun', ['--show-sdk-build-version']),
     cmd('xcode-select', ['-p']),
-    cmd('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', 'app/assets/onboarding', 'app/channels/oss/icon/no-padding']),
+    cmd('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', 'app/channels/oss/icon/no-padding']),
     cargoConfigs(root, env, home),
   ]);
   // Overrides and generated resource caches may refer to mutable inputs outside Git.
@@ -241,10 +241,6 @@ export async function prepareGalaxyBuild(workspaceRoot, observer = {}, options =
       // Resource staging must never manufacture an app after a successful
       // command that failed to produce the actual bundle.
       await validateBuiltApp(builtApp);
-      await command('cargo', ['build', '--release', '--target', host, '--package', 'galaxy-intro'], 2);
-      const intro = path.join(targetDir, host, 'release', 'galaxy-intro');
-      await fs.access(intro, fs.constants.X_OK);
-      await fs.copyFile(intro, path.join(builtApp, 'Contents', 'MacOS', 'galaxy-intro'));
       await copyWormholeHelpers(helpers, bundledHelpers(builtApp));
       const digest = await tree(builtApp);
       if ((await command('git', ['status', '--porcelain', '--untracked-files=all'], 2)).trim() ||

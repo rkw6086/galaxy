@@ -51,11 +51,6 @@ async function fixture() {
     if (key === 'xcrun --show-sdk-build-version') return state.sdkBuild;
     if (key === 'xcode-select -p') return state.developerDir;
     if (key.startsWith('git ls-files --others --ignored --exclude-standard --')) return state.ignoredResources;
-    if (key === 'cargo build --release --target aarch64-apple-darwin --package galaxy-intro') {
-      const intro = path.join(state.targetDir, 'aarch64-apple-darwin/release/galaxy-intro');
-      await fs.writeFile(intro, 'onboarding', { mode: 0o755 });
-      return '';
-    }
     if (key.startsWith('cargo bundle --release ')) {
       state.builds++;
       if (state.changeCommitOnBuild) state.commit = 'c'.repeat(40);
@@ -78,7 +73,6 @@ async function fixture() {
 }
 
 async function withRelease(result) {
-  assert.equal(await fs.readFile(path.join(result.appPath, 'Contents/MacOS/galaxy-intro'), 'utf8'), 'onboarding');
   const text = await fs.readFile(path.join(result.appPath, 'Contents/MacOS/galaxy-oss'), 'utf8');
   await result.release();
   await assert.rejects(fs.access(result.appPath));
@@ -221,9 +215,6 @@ if (command === 'git') {
   fs.mkdirSync(path.join(app, 'Contents/MacOS'), { recursive: true });
   fs.writeFileSync(path.join(app, 'Contents/Info.plist'), '<plist><dict/></plist>');
   fs.writeFileSync(path.join(app, 'Contents/MacOS/galaxy-oss'), 'fake', { mode: 0o755 });
-} else if (command === 'cargo' && args[0] === 'build' && args.includes('galaxy-intro')) {
-  const intro = path.join(process.cwd(), 'target/aarch64-apple-darwin/release/galaxy-intro');
-  fs.writeFileSync(intro, 'onboarding', { mode: 0o755 });
 } else if (command === 'cargo-bundle') {
   console.log('cargo-bundle fixed');
 } else if (command === 'rustc') console.log('rustc 1\\nhost: aarch64-apple-darwin');
@@ -328,7 +319,7 @@ test('healthy lock owner survives longer than a short wait', async () => {
 
 test('ignored mutable bundle resources disable reuse', async () => {
   const f = await fixture();
-  f.state.ignoredResources = 'app/assets/onboarding/ignored-file';
+  f.state.ignoredResources = 'app/channels/oss/icon/no-padding/ignored-file';
   await withRelease(await f.prepare());
   const result = await f.prepare();
   assert.equal(result.reused, false);
