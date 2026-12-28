@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [4.2.0]
+
+- Fix macOS computer use failing when an older Galaxy copy left a privacy permission that still looks enabled. The installer keeps a valid Developer ID signature instead of replacing it with an ad-hoc one. A failed computer-use action offers **Reset Galaxy permission**, and the guidance asks you to enable Galaxy in System Settings, quit and reopen it if the permission was just enabled, and reset only if it is still missing. Screenshot regions and cursor positions on Retina displays now round instead of truncating.
+
+- Check for updates in the background and show a quiet banner only when an update is ready or a manual download is required, instead of opening a blocking dialog. **Skip this version** stays skipped across restarts until a newer version is published. Update details show release notes inside Galaxy. Linux copies that are packaged but not registered with `dpkg` are offered the `.deb`, and copies that cannot update themselves explain why.
+
+- Manage providers on one **Providers** page that lists only configured connections. **Add provider** and **Edit** open a pop-up modal with a provider dropdown and no models step. Claude Code Subscription and Anthropic API are separate choices. Each model has its own switch, with **Toggle all**, and subscription providers offer **Re-connect** when you edit them.
+
+- Open the getting-started tutorial directly on first launch and from **Open Galaxy Setup**, without the startup load music or the Galaxy fly-in animation.
+
 ## [4.1.0]
 
 - Connect your xAI SuperGrok subscription as a model provider. Choose **Connect SuperGrok** in Settings → Providers or during first-run setup, open the sign-in page, and enter the code Galaxy shows. Galaxy finds the models available to your subscription, or you can enter a model ID such as `grok-4.6`. Choose **Disconnect SuperGrok** to remove the saved session.
