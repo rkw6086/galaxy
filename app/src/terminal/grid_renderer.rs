@@ -615,7 +615,7 @@ fn render_grid_without_ligatures<'a>(
 
         let Some(row) = grid.row(row_idx) else {
             crate::report_error!(
-                "grid_renderer should not try to render an out-of-bounds row",
+                anyhow::anyhow!("grid_renderer should not try to render an out-of-bounds row"),
                 galaxy_core::errors::ReportErrorLogMode::OncePerRun
             );
             continue;
@@ -1118,7 +1118,7 @@ fn render_grid_with_ligatures<'a>(
 
         let Some(row) = grid.row(row_idx) else {
             crate::report_error!(
-                "grid_renderer should not try to render an out-of-bounds row",
+                anyhow::anyhow!("grid_renderer should not try to render an out-of-bounds row"),
                 galaxy_core::errors::ReportErrorLogMode::OncePerRun
             );
             continue;
