@@ -12,10 +12,10 @@ use wgpu::wgc::device::DeviceError;
 use wgpu::wgc::present::SurfaceError;
 
 pub use super::resources::{GetSurfaceTextureError, SurfaceConfigureError};
+use crate::Scene;
 use crate::r#async::block_on;
 use crate::rendering::wgpu::Resources;
 use crate::rendering::{GlyphConfig, GlyphRasterBoundsFn, RasterizeGlyphFn};
-use crate::Scene;
 
 const ENCODER_DESCRIPTOR: wgpu::CommandEncoderDescriptor = wgpu::CommandEncoderDescriptor {
     label: Some("Command encoder"),
@@ -82,7 +82,10 @@ impl Renderer {
 
         // Surface acquisition can degrade to persistent validation errors after the device-lost
         // callback fires, which bypasses the event loop's renderer-recovery branch.
-        if resources.device_lost.load(std::sync::atomic::Ordering::SeqCst) {
+        if resources
+            .device_lost
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
             return Err(Error::DeviceLost);
         }
 
