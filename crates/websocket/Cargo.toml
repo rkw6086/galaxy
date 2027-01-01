@@ -10,7 +10,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
-percent-encoding = "2.3.1"
+percent-encoding = "2.3.2"
 itertools.workspace = true
 futures.workspace = true
 futures-util.workspace = true
@@ -37,7 +37,7 @@ http-body-util = "0.1"
 hyper = { workspace = true, features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { workspace = true, features = ["io-util", "net", "time"] }
-tokio-rustls = "0.26.4"
+tokio-rustls = "0.26.6"
 graphql-ws-client = {workspace = true, features = ["tungstenite"]}
-rustls = "0.23.29"
-rustls-platform-verifier = "0.6.1"
+rustls = "0.23.49"
+rustls-platform-verifier = "0.6.2"

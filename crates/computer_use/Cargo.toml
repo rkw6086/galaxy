@@ -69,4 +69,4 @@ windows = { workspace = true, features = [
 computer_use = { path = ".", features = ["test-util"] }
 
 [build-dependencies]
-cfg_aliases = "0.2.1"
+cfg_aliases = "0.2.2"

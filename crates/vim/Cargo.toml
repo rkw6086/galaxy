@@ -12,4 +12,4 @@ log.workspace = true
 itertools.workspace = true
 string-offset.workspace = true
 anyhow.workspace = true
-unindent = "0.2.4"
+unindent = "0.2.5"

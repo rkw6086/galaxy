@@ -20,7 +20,7 @@ uuid = { workspace = true }
 galaxy_core = { path = "../galaxy_core" }
 color-print = "0.3"
 galaxy_util = { path = "../galaxy_util" }
-clap_complete = "4.5.58"
+clap_complete = "4.6.12"
 anyhow.workspace = true
 local_control.workspace = true
 

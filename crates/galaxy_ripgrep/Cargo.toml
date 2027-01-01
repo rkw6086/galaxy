@@ -11,8 +11,8 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-grep = "0.4.1"
-ignore = "0.4.20"
+grep = "0.4.2"
+ignore = "0.4.35"
 instant.workspace = true
 log.workspace = true
 serde.workspace = true
