@@ -1761,6 +1761,16 @@ impl Block {
         }
     }
 
+    pub fn is_command_cursor_visible(&self) -> bool {
+        self.is_active_and_long_running()
+            && self.is_command_grid_active()
+            && self.is_mode_set(TermMode::SHOW_CURSOR)
+    }
+
+    pub fn is_output_cursor_visible(&self) -> bool {
+        self.is_active_and_long_running() && self.is_mode_set(TermMode::SHOW_CURSOR)
+    }
+
     #[cfg(any(test, feature = "test-util"))]
     pub fn set_was_long_running(&mut self, was_long_running: AtomicBool) {
         self.was_long_running = was_long_running;
