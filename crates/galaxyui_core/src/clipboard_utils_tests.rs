@@ -189,6 +189,7 @@ fn test_extract_filename_from_clipboard_content() {
 
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
 mod image_processing_tests {
+    use super::*;
 
     #[test]
     fn test_rgba_bitmap_processing() {
