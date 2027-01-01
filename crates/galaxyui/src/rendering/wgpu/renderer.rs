@@ -80,6 +80,12 @@ impl Renderer {
             return Ok(());
         }
 
+        // Surface acquisition can degrade to persistent validation errors after the device-lost
+        // callback fires, which bypasses the event loop's renderer-recovery branch.
+        if resources.device_lost.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Error::DeviceLost);
+        }
+
         let mut ctx = WGPUContext {
             resources,
             rasterize_glyph_fn,
