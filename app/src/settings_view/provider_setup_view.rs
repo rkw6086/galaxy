@@ -221,11 +221,99 @@ pub struct AcpProviderDraft {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum DiscoveryState {
+pub(crate) enum DiscoveryState {
     Idle,
     Loading,
     Succeeded,
     Failed(String),
+}
+
+/// Primary footer button for the provider setup flow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ProviderSetupPrimaryButton {
+    pub label: &'static str,
+    pub disabled: bool,
+    pub visible: bool,
+}
+
+/// Theme colors used by the Add/Edit provider modal and Providers page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ProviderSetupThemeColors {
+    pub surface: galaxy_core::ui::theme::Fill,
+    pub title: ColorU,
+    pub body: ColorU,
+    pub muted: ColorU,
+}
+
+pub(crate) fn provider_setup_theme_colors(
+    theme: &galaxy_core::ui::theme::GalaxyTheme,
+) -> ProviderSetupThemeColors {
+    ProviderSetupThemeColors {
+        surface: theme.surface_2(),
+        title: theme.active_ui_text_color().into_solid(),
+        body: theme.active_ui_text_color().into_solid(),
+        muted: theme.nonactive_ui_text_color().into_solid(),
+    }
+}
+
+/// Decide the Test-step primary button from discovery state.
+///
+/// A successful test shows an enabled **Finish** so the provider can be saved.
+/// A failed test keeps **Retry** (or **Continue** for SuperGrok models outside
+/// the settings modal) and does not offer to save a failed connection.
+pub(crate) fn discover_step_primary_button(
+    discovery_state: &DiscoveryState,
+    provider_type: ProviderSetupProviderType,
+    has_draft_models: bool,
+    settings_flow: bool,
+) -> ProviderSetupPrimaryButton {
+    match discovery_state {
+        DiscoveryState::Succeeded => ProviderSetupPrimaryButton {
+            label: "Finish",
+            disabled: false,
+            visible: true,
+        },
+        DiscoveryState::Failed(_) => {
+            if !settings_flow
+                && provider_type == ProviderSetupProviderType::SuperGrok
+                && has_draft_models
+            {
+                ProviderSetupPrimaryButton {
+                    label: "Continue",
+                    disabled: false,
+                    visible: true,
+                }
+            } else {
+                ProviderSetupPrimaryButton {
+                    label: "Retry",
+                    disabled: false,
+                    visible: true,
+                }
+            }
+        }
+        DiscoveryState::Idle | DiscoveryState::Loading => ProviderSetupPrimaryButton {
+            label: "Testing...",
+            disabled: true,
+            visible: false,
+        },
+    }
+}
+
+pub(crate) fn should_show_primary_button(
+    step: ProviderSetupStep,
+    discovery_state: &DiscoveryState,
+) -> bool {
+    match step {
+        ProviderSetupStep::Discover => {
+            matches!(
+                discovery_state,
+                DiscoveryState::Succeeded | DiscoveryState::Failed(_)
+            )
+        }
+        ProviderSetupStep::ProviderType
+        | ProviderSetupStep::Configure
+        | ProviderSetupStep::Models => true,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,6 +486,9 @@ impl ProviderSetupView {
             dropdown.set_menu_width(420., ctx);
             // Keep the menu inside the settings modal so every provider stays reachable.
             dropdown.set_menu_max_height(220., ctx);
+            let colors = provider_setup_theme_colors(Appearance::as_ref(ctx).theme());
+            dropdown.set_font_color(colors.body, ctx);
+            dropdown.set_background(colors.surface.into(), ctx);
             dropdown
         });
 
@@ -406,7 +497,13 @@ impl ProviderSetupView {
         let api_key_editor = Self::create_editor("sk-... (optional)", true, ctx);
         let project_id_editor = Self::create_editor("my-google-cloud-project", false, ctx);
         let location_editor = Self::create_editor("global", false, ctx);
-        let bedrock_profile_dropdown = ctx.add_typed_action_view(Dropdown::new);
+        let bedrock_profile_dropdown = ctx.add_typed_action_view(|ctx| {
+            let mut dropdown = Dropdown::new(ctx);
+            let colors = provider_setup_theme_colors(Appearance::as_ref(ctx).theme());
+            dropdown.set_font_color(colors.body, ctx);
+            dropdown.set_background(colors.surface.into(), ctx);
+            dropdown
+        });
         let bedrock_region_editor =
             Self::create_editor("Region from AWS profile (or enter an override)", false, ctx);
         let bedrock_refresh_command_editor = Self::create_editor("aws sso login", false, ctx);
@@ -565,6 +662,12 @@ impl ProviderSetupView {
             })
         });
 
+        let appearance_handle = Appearance::handle(ctx);
+        ctx.observe(&appearance_handle, |me, _, ctx| {
+            me.sync_editor_theme_colors(ctx);
+            ctx.notify();
+        });
+
         Self {
             step: ProviderSetupStep::ProviderType,
             editing_index: None,
@@ -653,6 +756,14 @@ impl ProviderSetupView {
         }
     }
 
+    fn editor_text_colors(appearance: &Appearance) -> TextColors {
+        TextColors {
+            default_color: appearance.theme().active_ui_text_color(),
+            disabled_color: appearance.theme().disabled_ui_text_color(),
+            hint_color: appearance.theme().disabled_ui_text_color(),
+        }
+    }
+
     fn create_editor(
         placeholder: &'static str,
         is_password: bool,
@@ -665,11 +776,7 @@ impl ProviderSetupView {
                 text: TextOptions {
                     font_size_override: Some(appearance.ui_font_size()),
                     font_family_override: Some(appearance.monospace_font_family()),
-                    text_colors_override: Some(TextColors {
-                        default_color: appearance.theme().active_ui_text_color(),
-                        disabled_color: appearance.theme().disabled_ui_text_color(),
-                        hint_color: appearance.theme().disabled_ui_text_color(),
-                    }),
+                    text_colors_override: Some(Self::editor_text_colors(appearance)),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -678,6 +785,44 @@ impl ProviderSetupView {
             editor.set_placeholder_text(placeholder, ctx);
             editor
         })
+    }
+
+    fn sync_editor_theme_colors(&self, ctx: &mut ViewContext<Self>) {
+        let colors = Self::editor_text_colors(Appearance::as_ref(ctx));
+        let editors = [
+            &self.name_editor,
+            &self.base_url_editor,
+            &self.api_key_editor,
+            &self.project_id_editor,
+            &self.location_editor,
+            &self.bedrock_region_editor,
+            &self.bedrock_refresh_command_editor,
+            &self.bedrock_access_key_editor,
+            &self.bedrock_secret_key_editor,
+            &self.acp_agent_id_editor,
+            &self.acp_command_editor,
+            &self.acp_args_editor,
+            &self.manual_model_editor,
+        ];
+        for editor in editors {
+            editor.update(ctx, |editor, ctx| {
+                editor.set_text_colors(colors.clone(), ctx);
+            });
+        }
+        for editor in &self.model_context_editors {
+            editor.update(ctx, |editor, ctx| {
+                editor.set_text_colors(colors.clone(), ctx);
+            });
+        }
+        let theme_colors = provider_setup_theme_colors(Appearance::as_ref(ctx).theme());
+        self.provider_type_dropdown.update(ctx, |dropdown, ctx| {
+            dropdown.set_font_color(theme_colors.body, ctx);
+            dropdown.set_background(theme_colors.surface.into(), ctx);
+        });
+        self.bedrock_profile_dropdown.update(ctx, |dropdown, ctx| {
+            dropdown.set_font_color(theme_colors.body, ctx);
+            dropdown.set_background(theme_colors.surface.into(), ctx);
+        });
     }
 
     fn default_name(provider_type: ProviderSetupProviderType) -> &'static str {
@@ -910,7 +1055,7 @@ impl ProviderSetupView {
 
     pub fn begin_edit_acp(&mut self, draft: AcpProviderDraft, ctx: &mut ViewContext<Self>) {
         self.cancel_acp_setup();
-        self.step = if draft.config_options.is_empty() {
+        self.step = if self.settings_flow || draft.config_options.is_empty() {
             ProviderSetupStep::Configure
         } else {
             ProviderSetupStep::Models
@@ -1211,25 +1356,15 @@ impl ProviderSetupView {
         let (label, disabled) = match self.step {
             ProviderSetupStep::ProviderType => ("Next", false),
             ProviderSetupStep::Configure => ("Next", !self.is_configure_valid()),
-            ProviderSetupStep::Discover => (
-                if matches!(self.discovery_state, DiscoveryState::Succeeded) {
-                    "Finish"
-                } else if matches!(self.discovery_state, DiscoveryState::Failed(_)) {
-                    if self.provider_type == ProviderSetupProviderType::SuperGrok
-                        && !self.draft_models.is_empty()
-                    {
-                        "Continue"
-                    } else {
-                        "Retry"
-                    }
-                } else {
-                    "Testing..."
-                },
-                !matches!(
-                    self.discovery_state,
-                    DiscoveryState::Failed(_) | DiscoveryState::Succeeded
-                ),
-            ),
+            ProviderSetupStep::Discover => {
+                let button = discover_step_primary_button(
+                    &self.discovery_state,
+                    self.provider_type,
+                    !self.draft_models.is_empty(),
+                    self.settings_flow,
+                );
+                (button.label, button.disabled)
+            }
             ProviderSetupStep::Models => match self.provider_type {
                 ProviderSetupProviderType::OpenAI
                 | ProviderSetupProviderType::LiteLLM
@@ -1876,8 +2011,13 @@ impl ProviderSetupView {
             if matches!(self.discovery_state, DiscoveryState::Failed(_))
                 && !self.draft_models.is_empty()
             {
-                self.discovery_state = DiscoveryState::Idle;
-                self.step = ProviderSetupStep::Models;
+                if self.settings_flow {
+                    self.discovery_state = DiscoveryState::Succeeded;
+                    self.step = ProviderSetupStep::Discover;
+                } else {
+                    self.discovery_state = DiscoveryState::Idle;
+                    self.step = ProviderSetupStep::Models;
+                }
             }
             self.update_next_button(ctx);
             ctx.notify();
@@ -2994,9 +3134,7 @@ impl ProviderSetupView {
             footer = footer.with_child(ChildView::new(&self.back_button).finish());
         }
         footer = footer.with_child(ChildView::new(&self.cancel_button).finish());
-        if !matches!(self.step, ProviderSetupStep::Discover)
-            || matches!(self.discovery_state, DiscoveryState::Failed(_))
-        {
+        if should_show_primary_button(self.step, &self.discovery_state) {
             footer = footer.with_child(ChildView::new(&self.next_button).finish());
         }
         footer.finish()
@@ -3238,19 +3376,24 @@ impl View for ProviderSetupView {
 
     fn render(&self, app: &AppContext) -> Box<dyn galaxyui::Element> {
         let appearance = Appearance::as_ref(app);
+        let colors = provider_setup_theme_colors(appearance.theme());
         let content = match self.step {
             ProviderSetupStep::ProviderType => self.render_provider_type(appearance),
             ProviderSetupStep::Configure => self.render_configure(appearance, app),
             ProviderSetupStep::Discover => self.render_discovery(appearance, app),
             ProviderSetupStep::Models => self.render_models(appearance),
         };
-        Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_spacing(20.)
-            .with_child(self.render_step_indicator(appearance))
-            .with_child(content)
-            .with_child(self.render_footer())
-            .finish()
+        Container::new(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(20.)
+                .with_child(self.render_step_indicator(appearance))
+                .with_child(content)
+                .with_child(self.render_footer())
+                .finish(),
+        )
+        .with_background(colors.surface)
+        .finish()
     }
 }
 
@@ -3559,3 +3702,7 @@ impl Drop for ProviderSetupView {
         self.cancel_acp_setup();
     }
 }
+
+#[cfg(test)]
+#[path = "provider_setup_view_tests.rs"]
+mod tests;

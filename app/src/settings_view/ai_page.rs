@@ -1698,6 +1698,10 @@ impl AISettingsPageView {
                     height: Some(720.),
                     ..Default::default()
                 })
+                .with_body_style(galaxyui::ui_components::components::UiComponentStyles {
+                    height: Some(720. - crate::modal::MODAL_HEADER_HEIGHT),
+                    ..Default::default()
+                })
         });
         ctx.subscribe_to_view(&provider_modal, |me, _, event, ctx| {
             if matches!(event, crate::modal::ModalEvent::Close) {
@@ -7749,7 +7753,9 @@ impl SettingsWidget for ProviderSettingsWidget {
                 .soft_wrap(true)
                 .finish(),
             );
-            return column.finish();
+            return Container::new(column.finish())
+                .with_background(appearance.theme().background())
+                .finish();
         }
 
         for (index, provider) in providers.iter().enumerate() {
@@ -7781,7 +7787,9 @@ impl SettingsWidget for ProviderSettingsWidget {
             ));
         }
 
-        column.finish()
+        Container::new(column.finish())
+            .with_background(appearance.theme().background())
+            .finish()
     }
 }
 
