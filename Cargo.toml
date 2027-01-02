@@ -375,7 +375,7 @@ wgpu = { version = "29.0.4", default-features = false, features = [
   "vulkan",
   "wgsl",
 ] }
-zbus = "5.19.3"
+zbus = "6.11.0"
 memchr = "2"
 memo-map = "0.3.4"
 async-recursion = "1.2.0"
