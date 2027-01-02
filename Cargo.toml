@@ -366,7 +366,7 @@ web-sys = { version = "0.3.109", features = [
 # Disable default features to disable support for WebGPU, which does not yet
 # have wide browser support.  We enable all other default feature of wgpu,
 # though.
-wgpu = { version = "29.0.4", default-features = false, features = [
+wgpu = { version = "30.0.2", default-features = false, features = [
   "dx12",
   "gles",
   "metal",
