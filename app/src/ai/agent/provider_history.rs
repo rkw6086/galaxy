@@ -11,7 +11,8 @@ const TOOL_PREFIX: &str = "galaxy:provider-tool:v1:";
 pub(crate) fn computer_use_tool(
     action: &super::AIAgentActionType,
 ) -> Option<api::message::tool_call::Tool> {
-    use api::message::tool_call::{self as tool, use_computer::action as action_api};
+    use api::message::tool_call::use_computer::action as action_api;
+    use api::message::tool_call::{self as tool};
     use computer_use::{Action, Key, MouseButton, ScrollDirection, ScrollDistance};
     let coordinates = |point: computer_use::Vector2I| {
         Some(api::Coordinates {

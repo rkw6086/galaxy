@@ -3,7 +3,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use chrono::TimeZone;
-use float_cmp::assert_approx_eq;
+use float_cmp::{assert_approx_eq, FloatMargin};
 use futures_lite::stream::StreamExt;
 use galaxy_core::features::FeatureFlag;
 

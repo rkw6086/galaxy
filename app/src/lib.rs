@@ -2977,7 +2977,7 @@ fn seed_predefined_rules_if_needed(ctx: &mut AppContext) {
 }
 
 /// is why we're not simply calling the init() function above.)
-#[ctor::ctor]
+#[ctor::ctor(unsafe)]
 #[cfg(test)]
 fn init_logging_for_unit_tests_glue() {
     // Initialize terminal-friendly logging for tests from the shared logger crate.

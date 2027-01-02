@@ -6,7 +6,8 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use galaxy_core::ui::icons::Icon;
-use galaxy_core::ui::theme::{color::internal_colors, TerminalColors};
+use galaxy_core::ui::theme::color::internal_colors;
+use galaxy_core::ui::theme::TerminalColors;
 use galaxy_core::HostId;
 use galaxy_util::local_or_remote_path::LocalOrRemotePath;
 use galaxy_util::standardized_path::StandardizedPath;

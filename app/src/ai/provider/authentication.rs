@@ -202,8 +202,9 @@ async fn run_login_command(
     command: String,
     shell_path: BoxFuture<'static, Option<String>>,
 ) -> Result<(), String> {
-    use crate::util::path::{resolve_executable, resolve_executable_in_path};
     use std::process::Stdio;
+
+    use crate::util::path::{resolve_executable, resolve_executable_in_path};
 
     let parts = login_command_parts(&command)?;
     let path = tokio::time::timeout(std::time::Duration::from_secs(10), shell_path)

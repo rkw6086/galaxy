@@ -1,4 +1,3 @@
-use super::{discovery_request_error, model_availability_is_usable};
 use aws_credential_types::provider::error::CredentialsError;
 use aws_sdk_bedrock::error::{ConnectorError, ErrorMetadata, SdkError};
 use aws_sdk_bedrock::operation::list_foundation_models::ListFoundationModelsError;
@@ -8,6 +7,8 @@ use aws_sdk_bedrock::types::{
     InferenceProfileType, InferenceType, ModelModality,
 };
 use aws_sdk_sts::operation::assume_role::AssumeRoleError;
+
+use super::{discovery_request_error, model_availability_is_usable};
 
 fn bedrock_dispatch_error_from_profile(
     code: &str,

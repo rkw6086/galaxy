@@ -102,7 +102,7 @@ fn hotkey_for_keystroke(
         mods |= Modifiers::ALT;
     }
     if keystroke.cmd {
-        mods |= Modifiers::SUPER;
+        mods |= Modifiers::META;
     }
     if keystroke.shift {
         mods |= Modifiers::SHIFT;

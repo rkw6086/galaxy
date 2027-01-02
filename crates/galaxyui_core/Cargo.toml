@@ -45,7 +45,7 @@ futures-util = { version = "0.3", default-features = false }
 image.workspace = true
 minimp4 = { workspace = true, optional = true }
 openh264 = { workspace = true, optional = true }
-infer = "0.19.0"
+infer = "0.22.0"
 instant.workspace = true
 itertools.workspace = true
 lazy_static = "1.5.1"
@@ -53,7 +53,7 @@ log = "0.4"
 schemars = { version = "1", optional = true }
 settings_value = { workspace = true, optional = true, features = ["derive"] }
 markdown_parser.workspace = true
-num-derive = "0.4.2"
+num-derive = "0.5.1"
 num-traits.workspace = true
 num_cpus = "1.17"
 ordered-float = "3.9.2"
@@ -79,10 +79,10 @@ strum_macros.workspace = true
 sum_tree.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-titlecase = "1.1"
+titlecase = "3.6"
 tokio.workspace = true
 tracing.workspace = true
-trait-set = "0.3.0"
+trait-set = "0.5.0"
 vec1.workspace = true
 galaxy_util.workspace = true
 
@@ -90,7 +90,7 @@ galaxy_util.workspace = true
 command = { workspace = true, features = ["test-util"] }
 concat-idents.workspace = true
 tempfile = "3.27.0"
-ctor = "0.1.26"
+ctor = "1.0.15"
 rust-embed.workspace = true
 simplelog.workspace = true
 # Enable the `test-util` feature for our own package when running tests.

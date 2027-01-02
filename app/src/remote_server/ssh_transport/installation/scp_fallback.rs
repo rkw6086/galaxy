@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::BundledHelper;
 use anyhow::Context as _;
 use futures::{AsyncWriteExt as _, TryStreamExt as _};
 use http_client::StatusCode;
 use remote_server::setup::RemotePlatform;
 use remote_server::transport::{Error, InstallMode};
+
+use super::BundledHelper;
 
 const REMOTE_SERVER_TARBALL_CACHE_FILE_NAME: &str = "oz.tar.gz";
 const WORMHOLE_HELPER_TARBALL_FILE_NAME: &str = "galaxy-wormhole.tar.gz";

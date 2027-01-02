@@ -62,11 +62,12 @@ impl SystemInfo {
     /// current process.
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
         let mut me = Self {
-            system: sysinfo::System::new(),
+            system: sysinfo::System::new()
+                .unwrap_or_else(|err| panic!("failed to initialize sysinfo: {err}")),
             has_emitted_memory_warning_event: false,
             stats: Default::default(),
             resource_usage_reporter: Default::default(),
-            long_os_version: sysinfo::System::long_os_version(),
+            long_os_version: sysinfo::System::long_os_version().ok(),
         };
 
         // Initialize the underlying system info.  This is necessary in order

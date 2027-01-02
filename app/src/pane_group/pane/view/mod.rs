@@ -25,8 +25,9 @@ use super::{
 };
 use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
-use crate::pane_group::focus_state::WorkspaceSplitViewHeaderAction;
-use crate::pane_group::focus_state::{PaneFocusHandle, PaneGroupFocusEvent};
+use crate::pane_group::focus_state::{
+    PaneFocusHandle, PaneGroupFocusEvent, WorkspaceSplitViewHeaderAction,
+};
 use crate::pane_group::pane::ActionOrigin;
 use crate::pane_group::{Direction, SplitPaneState, TabBarHoverIndex};
 use crate::server::telemetry::SharingDialogSource;

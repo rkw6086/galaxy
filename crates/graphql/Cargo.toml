@@ -26,11 +26,11 @@ galaxy_graphql_schema.workspace = true
 websocket = {path = "../websocket"}
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-graphql-ws-client = {workspace = true, features = ["client-cynic", "tungstenite"]}
+graphql-ws-client = {workspace = true, features = ["client-cynic", "tungstenite-0.28"]}
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 graphql-ws-client = {workspace = true, features = ["client-cynic", "ws_stream_wasm"]}
-ws_stream_wasm = "0.7"
+ws_stream_wasm = "0.8"
 
 [dev-dependencies]
 http_client = { workspace = true, features = ["test-util"] }

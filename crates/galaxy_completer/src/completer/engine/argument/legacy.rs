@@ -830,12 +830,12 @@ impl From<warp_command_signatures::Suggestion> for Suggestion {
 impl From<Suggestion> for warp_command_signatures::Suggestion {
     fn from(suggestion: Suggestion) -> warp_command_signatures::Suggestion {
         warp_command_signatures::Suggestion {
-            exact_string: suggestion.display.as_ref().into(),
+            exact_string: suggestion.display.as_str().into(),
             description: suggestion.description,
             priority: suggestion.priority.into(),
             icon: suggestion.override_icon,
             is_hidden: suggestion.is_hidden,
-            display_name: Some(suggestion.display.as_ref().into()),
+            display_name: Some(suggestion.display.as_str().into()),
         }
     }
 }

@@ -98,7 +98,7 @@ impl MerkleNode {
                 // Compute SHA-256 hash of the file contents
                 let mut hasher = Sha256::new();
                 hasher.update(file_contents.as_bytes());
-                let file_contents_hash = format!("{:x}", hasher.finalize());
+                let file_contents_hash = hex::encode(hasher.finalize());
 
                 let fragments = chunk_code(&file_contents, &local_path);
 

@@ -8,21 +8,21 @@ use parking_lot::FairMutex;
 use warpui::{App, EntityId};
 
 use super::{
-    ActionResult, BlockSelector, ShellCommandExecutor, command_for_execution,
-    selected_block_owns_alt_screen, terminal_busy_execution_error,
+    command_for_execution, selected_block_owns_alt_screen, terminal_busy_execution_error,
+    ActionResult, BlockSelector, ShellCommandExecutor,
 };
-use crate::AIConversationId;
 use crate::ai::agent::{AIAgentActionId, AIAgentActionResultType, RequestCommandOutputResult};
 use crate::terminal::event::{
     BlockCompletedEvent, BlockMetadataReceivedEvent, BlockType, BlockWorkingDirectoryUpdatedEvent,
 };
 use crate::terminal::model::block::{BlockId, BlockMetadata};
-use crate::terminal::model::session::Sessions;
 use crate::terminal::model::session::active_session::ActiveSession;
+use crate::terminal::model::session::Sessions;
 use crate::terminal::model::terminal_model::{BlockIndex, TerminalModel};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::shell::ShellType;
 use crate::test_util::settings::initialize_settings_for_tests;
+use crate::AIConversationId;
 
 #[test]
 fn wait_commands_disable_implicit_posix_pagers_without_masking_exit_status() {
@@ -204,11 +204,9 @@ fn force_refresh_block_reports_and_resolves_matching_poll() {
                 .force_refresh_senders
                 .insert(unrelated_selector.clone(), vec![unrelated_tx]);
             assert!(executor.force_refresh_block(&block_id));
-            assert!(
-                executor
-                    .force_refresh_senders
-                    .contains_key(&unrelated_selector)
-            );
+            assert!(executor
+                .force_refresh_senders
+                .contains_key(&unrelated_selector));
             assert!(!executor.force_refresh_block(&block_id));
         });
 

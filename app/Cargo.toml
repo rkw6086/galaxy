@@ -92,7 +92,7 @@ http.workspace = true
 http_client.workspace = true
 node_runtime.workspace = true
 image.workspace = true
-infer = "0.19.0"
+infer = "0.22.0"
 jaq-json.workspace = true
 jaq-all.workspace = true
 # Built WITHOUT the `symbolize` feature: `dump_pprof()` then returns a raw
@@ -117,7 +117,7 @@ line-ending.workspace = true
 log.workspace = true
 lsp.workspace = true
 galaxy_logging.workspace = true
-lz4_flex = "0.11"
+lz4_flex = "1.0"
 markdown_parser.workspace = true
 mcp.workspace = true
 memchr.workspace = true
@@ -130,7 +130,7 @@ once_cell.workspace = true
 ordered-float.workspace = true
 os_info = { version = "3.15.0", default-features = false }
 palette = { version = "0.6.1", default-features = false, features = ["std"] }
-parking_lot = { version = "0.12.5", features = ["serde"] }
+parking_lot = { version = "0.13.0", features = ["serde"] }
 pathfinder_color = "0.5.0"
 pathfinder_geometry.workspace = true
 persistence.workspace = true
@@ -162,7 +162,7 @@ settings_value = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 shellexpand.workspace = true
 shell-words = "1.1.1"
-siphasher = "0.3.11"
+siphasher = "1.0.6"
 similar.workspace = true
 simple_logger.workspace = true
 smallvec.workspace = true
@@ -177,19 +177,19 @@ thousands = "0.2.0"
 tikv-jemallocator = { version = "0.6", optional = true, features = [
     "override_allocator_on_supported_platforms",
 ] }
-toml = "0.8.23"
+toml = "1.2.3"
 toml_edit.workspace = true
 tracing.workspace = true
 ui_components.workspace = true
 unicase = "2.10.0"
 unicode-general-category.workspace = true
 unicode-width.workspace = true
-unindent = "0.1.11"
+unindent = "0.1.7"
 url = { workspace = true, features = ["serde"] }
 urlocator.workspace = true
 uuid.workspace = true
 galaxy_cli.workspace = true
-validator = "0.19.0"
+validator = "0.21.0"
 variant_count = "1.2.1"
 vec1.workspace = true
 version-compare.workspace = true
@@ -223,7 +223,7 @@ aho-corasick = "1.1.5"
 strum.workspace = true
 strum_macros.workspace = true
 reqwest-eventsource = { workspace = true }
-counter = "0.6.0"
+counter = "0.7.1"
 typed-path.workspace = true
 urlencoding = "2.1.3"
 mime_guess = "2.0"
@@ -239,7 +239,7 @@ local_control.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block.workspace = true
-mach2 = "0.5"
+mach2 = "0.8"
 objc.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = [
@@ -257,7 +257,7 @@ objc2-foundation = { workspace = true, features = [
     "NSString",
     "NSURL",
 ] }
-permissions = "0.4.1"
+permissions = "0.5.1"
 pprof = { workspace = true, optional = true, features = ["frame-pointer"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -275,12 +275,12 @@ comfy-table = "7.2.2"
 inquire = "0.9.5"
 diesel = { workspace = true, features = ["sqlite", "chrono"] }
 diesel_migrations = { version = "2.4.0", features = ["sqlite"] }
-git2 = { version = "0.20.4", default-features = false, features = [
+git2 = { version = "0.22.0", default-features = false, features = [
     "vendored-libgit2",
 ] }
 http_server.workspace = true
 hyper.workspace = true
-libsqlite3-sys = { version = "0.33.0", features = ["bundled"] }
+libsqlite3-sys = { version = "0.40.0", features = ["bundled"] }
 mio = { version = "1.2.6", features = ["os-poll", "os-ext"] }
 tokio.workspace = true
 tokio-util.workspace = true
@@ -319,7 +319,7 @@ syntect = { version = "5.3", default-features = false, features = [
 ] }
 wasm-bindgen.workspace = true
 # We need to make sure that "js" is enabled as a feature when using wasm.
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 gloo.workspace = true
 serde-wasm-bindgen = "0.6.5"
 # For wasm, we don't use the feature "embed-signatures".
@@ -329,8 +329,8 @@ galaxy_web_event_bus.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 cvt = "0.1.2"
-signal-hook = "0.3.18"
-signal-hook-mio = { version = "0.2.5", features = ["support-v1_0"] }
+signal-hook = "0.4.7"
+signal-hook-mio = { version = "0.3.0", features = ["support-v1_0"] }
 nix = { workspace = true, features = [
     "fs",
     "hostname",
@@ -346,7 +346,7 @@ nix = { workspace = true, features = [
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))'.dependencies]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-freedesktop-desktop-entry = "0.5.2"
+freedesktop-desktop-entry = "0.8.4"
 x11rb.workspace = true
 zbus.workspace = true
 
@@ -382,12 +382,12 @@ firebase.workspace = true
 jsonschema = { workspace = true, default-features = false }
 async-executor = "1.14.1"
 command = { workspace = true, features = ["test-util"] }
-ctor = "0.1.26"
+ctor = "1.0.15"
 cloud_object_client = { workspace = true, features = ["test-util"] }
 http_client = { workspace = true, features = ["test-util"] }
 mockall.workspace = true
 mockito.workspace = true
-serial_test = "0.8.0"
+serial_test = "4.0.1"
 sum_tree = { workspace = true, features = ["test-util"] }
 virtual-fs.workspace = true
 galaxy_completer = { workspace = true, features = ["test-util"] }
@@ -410,7 +410,7 @@ anyhow = "1.0"
 cc = "1.17"
 cfg_aliases.workspace = true
 sha2.workspace = true
-walkdir = "2.5.1"
+walkdir = "3.1.1"
 galaxy_util.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]

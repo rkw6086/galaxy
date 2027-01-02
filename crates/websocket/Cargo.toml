@@ -26,18 +26,20 @@ futures-test-sink = "0.1.1"
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-ws_stream_wasm = "0.7"
+ws_stream_wasm = "0.8"
 graphql-ws-client = {workspace = true, features = ["ws_stream_wasm"]}
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 async-io.workspace = true
 async-net = "2.0.0"
-async-tungstenite = {version = "0.28.2", features = ["tokio-rustls-manual-roots"]}
+# 0.32 is the latest async-tungstenite that still uses tungstenite 0.28, which
+# graphql-ws-client 0.13 supports. 0.33+ moved to tungstenite 0.29/0.30.
+async-tungstenite = {version = "0.32.1", features = ["tokio-rustls-manual-roots"]}
 http-body-util = "0.1"
 hyper = { workspace = true, features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { workspace = true, features = ["io-util", "net", "time"] }
 tokio-rustls = "0.26.6"
-graphql-ws-client = {workspace = true, features = ["tungstenite"]}
+graphql-ws-client = {workspace = true, features = ["tungstenite-0.28"]}
 rustls = "0.23.49"
-rustls-platform-verifier = "0.6.2"
+rustls-platform-verifier = "0.7.1"

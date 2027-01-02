@@ -161,7 +161,7 @@ winit.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_family = "wasm")))'.dependencies]
-global-hotkey = "0.7.0"
+global-hotkey = "0.11.0"
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 gloo.workspace = true
@@ -179,7 +179,7 @@ arboard = { workspace = true, features = [
     "wayland-data-control",
     "image-data",
 ] }
-native-dialog = "0.7.0"
+native-dialog = "0.9.7"
 open = "5.4.5"
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
@@ -220,9 +220,9 @@ windows = { workspace = true, features = [
 ] }
 windows-core.workspace = true
 windows-version = "0.1.7"
-tauri-winrt-notification = "0.7.3"
+tauri-winrt-notification = "0.9.0"
 
 [build-dependencies]
-bindgen = "0.70.1"
+bindgen = "0.73.2"
 cc = { version = "1.17", features = ["parallel"] }
 cfg_aliases.workspace = true

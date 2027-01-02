@@ -551,6 +551,7 @@ impl AvailableLLMs {
             default_id: llm_name.into(),
             choices: vec![LLMInfo::new_for_test(llm_name)],
             preferred_codex_model_id: None,
+            legacy_reasoning_aliases: HashMap::new(),
         }
     }
 }
@@ -1494,10 +1495,7 @@ impl LLMPreferences {
                 // into multiple groups in the model/reasoning selectors.
                 let connection_suffix = if seen_model_ids.contains(&model.model_id) {
                     use sha2::{Digest, Sha256};
-                    Some(format!(
-                        "{:x}",
-                        Sha256::digest(connection_identity.as_bytes())
-                    ))
+                    Some(hex::encode(Sha256::digest(connection_identity.as_bytes())))
                 } else {
                     None
                 };

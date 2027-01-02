@@ -8,7 +8,6 @@ use async_tungstenite::tokio::{
 use async_tungstenite::tungstenite::client::IntoClientRequest;
 use async_tungstenite::WebSocketStream;
 use futures::{Sink, Stream};
-use futures_util::StreamExt as _;
 use rustls_platform_verifier::ConfigVerifierExt;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -72,7 +71,7 @@ pub type Error = async_tungstenite::tungstenite::Error;
 
 impl WebsocketMessage for Message {
     fn new_binary(bytes: Vec<u8>) -> Self {
-        Self::Binary(bytes)
+        Self::Binary(bytes.into())
     }
 
     fn binary(&self) -> Option<&[u8]> {
@@ -83,7 +82,7 @@ impl WebsocketMessage for Message {
     }
 
     fn new_text(text: String) -> Self {
-        Self::Text(text)
+        Self::Text(text.into())
     }
 
     fn new(text: String) -> Self {

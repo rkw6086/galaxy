@@ -4,9 +4,8 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use generic_array::GenericArray;
 use serde::{Deserialize, Serialize};
-use sha2::digest::OutputSizeUser;
+use sha2::digest::Output;
 use sha2::{Digest, Sha256};
 
 use super::Error;
@@ -135,7 +134,7 @@ impl AsRef<ContentHash> for ContentHash {
 /// Cloning a `MerkleHash` is cheap, and need not be avoided.
 /// TODO(CODE-399): make this private to the `merkle_tree` module.
 #[derive(Ord, PartialOrd, Eq, PartialEq, Hash, Clone)]
-pub(crate) struct MerkleHash(Arc<GenericArray<u8, <Sha256 as OutputSizeUser>::OutputSize>>);
+pub(crate) struct MerkleHash(Arc<Output<Sha256>>);
 
 impl AsRef<MerkleHash> for MerkleHash {
     fn as_ref(&self) -> &MerkleHash {
@@ -199,14 +198,14 @@ impl FromStr for MerkleHash {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let mut buf: GenericArray<u8, <Sha256 as OutputSizeUser>::OutputSize> = Default::default();
+        let mut buf = [0u8; 32];
         let decoded =
             base16ct::lower::decode(s.as_bytes(), &mut buf).map_err(Error::InvalidHash)?;
         if decoded.len() != 32 {
             return Err(Error::InvalidHash(base16ct::Error::InvalidLength));
         }
 
-        Ok(MerkleHash(Arc::new(buf)))
+        Ok(MerkleHash(Arc::new(Output::<Sha256>::from(buf))))
     }
 }
 

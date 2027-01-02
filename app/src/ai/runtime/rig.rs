@@ -59,7 +59,7 @@ fn provider_connection_fingerprint(config: &OpenAIClientConfig) -> String {
         config.project_id,
         config.location,
     ]);
-    format!("{:x}", Sha256::digest(identity.to_string().as_bytes()))
+    hex::encode(Sha256::digest(identity.to_string().as_bytes()))
 }
 
 fn remember_provider_selection(

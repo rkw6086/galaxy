@@ -338,6 +338,7 @@ impl platform::Delegate for AppDelegate {
 
         #[cfg(not(target_family = "wasm"))]
         {
+            use native_dialog::Dialog as _;
             // This callback is called either on the “File Picker” background thread or, if starting
             // that thread fails, on this thread. Wrap this type in order to make ownership work.
             let callback = Arc::new(takecell::TakeOwnCell::new(callback));
@@ -364,14 +365,15 @@ impl platform::Delegate for AppDelegate {
                     // native-dialog doesn't support file-or-directory or multi-directory pickers,
                     // so if folders are allowed, it can only show a directory picker.
                     let result = if file_picker_config.allows_folder() {
-                        native_dialog::FileDialog::new()
+                        native_dialog::DialogBuilder::file()
                             .set_title("Choose directory...")
-                            .show_open_single_dir()
+                            .open_single_dir()
+                            .show()
                             .map(|opt| opt.into_iter().collect())
                             .map_err(|e| FilePickerError::DialogFailed(e.to_string()))
                     } else {
                         let mut file_dialog =
-                            native_dialog::FileDialog::new().set_title("Choose file...");
+                            native_dialog::DialogBuilder::file().set_title("Choose file...");
                         if !allowed_extensions.is_empty() {
                             file_dialog = file_dialog.add_filter(
                                 file_type_names.as_str(),
@@ -380,11 +382,13 @@ impl platform::Delegate for AppDelegate {
                         }
                         if file_picker_config.allows_multi_select() {
                             file_dialog
-                                .show_open_multiple_file()
+                                .open_multiple_file()
+                                .show()
                                 .map_err(|e| FilePickerError::DialogFailed(e.to_string()))
                         } else {
                             file_dialog
-                                .show_open_single_file()
+                                .open_single_file()
+                                .show()
                                 .map(|opt| opt.into_iter().collect())
                                 .map_err(|e| FilePickerError::DialogFailed(e.to_string()))
                         }
@@ -431,12 +435,13 @@ impl platform::Delegate for AppDelegate {
     ) {
         #[cfg(not(target_family = "wasm"))]
         {
+            use native_dialog::Dialog as _;
             let event_loop_proxy = self.event_loop_proxy.clone();
             std::thread::Builder::new()
                 .name("Save File Picker".to_string())
                 .spawn(move || {
                     let mut file_dialog =
-                        native_dialog::FileDialog::new().set_title("Save file as...");
+                        native_dialog::DialogBuilder::file().set_title("Save file as...");
 
                     if let Some(default_filename) = config.default_filename.as_ref() {
                         file_dialog = file_dialog.set_filename(default_filename);
@@ -446,7 +451,7 @@ impl platform::Delegate for AppDelegate {
                         file_dialog = file_dialog.set_location(default_directory);
                     }
 
-                    let file_result = file_dialog.show_save_single_file().unwrap_or_else(|err| {
+                    let file_result = file_dialog.save_single_file().show().unwrap_or_else(|err| {
                         log::error!("unable to show save file dialog: {err:?}");
                         None
                     });

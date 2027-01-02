@@ -15,7 +15,6 @@ pub use buffer::{
 };
 use buffer::{Buffer, Text};
 pub use display_map::{Bias, DisplayMap, DisplayPoint, MovementResult, ToDisplayPoint};
-use itertools::FoldWhile::{Continue, Done};
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use num_traits::SaturatingSub;
@@ -1821,18 +1820,18 @@ impl EditorModel {
                             .chars_rev_at(head)
                             .expect("Buffer must have characters at the current head.")
                             .enumerate()
-                            .fold_while(0, |chars_so_far, (rev_index, c)| {
+                            .try_fold(0, |chars_so_far, (rev_index, c)| {
                                 if chars_so_far < char_count {
                                     if c == '\n' {
-                                        Continue(chars_so_far)
+                                        Ok(chars_so_far)
                                     } else {
-                                        Continue(chars_so_far + 1)
+                                        Ok(chars_so_far + 1)
                                     }
                                 } else {
-                                    Done(rev_index as u32)
+                                    Err(rev_index as u32)
                                 }
                             })
-                            .into_inner();
+                            .unwrap_or_else(|offset| offset);
                         head.saturating_sub(&(offset_change as usize).into())
                     }
                     Direction::Forward => {
@@ -1840,18 +1839,18 @@ impl EditorModel {
                             .chars_at(head)
                             .expect("Buffer must have characters at the current selection head.")
                             .enumerate()
-                            .fold_while(0, |chars_so_far, (index, c)| {
+                            .try_fold(0, |chars_so_far, (index, c)| {
                                 if chars_so_far < char_count {
                                     if c == '\n' {
-                                        Continue(chars_so_far)
+                                        Ok(chars_so_far)
                                     } else {
-                                        Continue(chars_so_far + 1)
+                                        Ok(chars_so_far + 1)
                                     }
                                 } else {
-                                    Done(index as u32)
+                                    Err(index as u32)
                                 }
                             })
-                            .into_inner();
+                            .unwrap_or_else(|offset| offset);
                         let max_offset = buffer
                             .max_point()
                             .to_char_offset(buffer)

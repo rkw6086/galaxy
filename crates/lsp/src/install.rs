@@ -251,7 +251,7 @@ pub async fn install_from_github(
     if let Some(expected_digest) = &metadata.digest {
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
-        let actual_digest = format!("{:x}", hasher.finalize());
+        let actual_digest = hex::encode(hasher.finalize());
 
         if actual_digest != *expected_digest {
             anyhow::bail!(

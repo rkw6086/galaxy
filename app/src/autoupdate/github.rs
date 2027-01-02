@@ -916,7 +916,7 @@ fn file_digest(path: &Path) -> Result<(u64, String)> {
         );
         digest.update(&buffer[..bytes]);
     }
-    Ok((count, format!("{:x}", digest.finalize())))
+    Ok((count, hex::encode(digest.finalize())))
 }
 
 pub fn verify_download(version: &VersionInfo, path: &Path) -> Result<()> {
@@ -1005,7 +1005,7 @@ pub async fn download_verified(
     output.sync_all().await?;
     drop(output);
     ensure!(
-        count == update.asset_size && format!("{:x}", digest.finalize()) == update.asset_sha256,
+        count == update.asset_size && hex::encode(digest.finalize()) == update.asset_sha256,
         "Galaxy update checksum verification failed."
     );
     let latest = current_release(&client).await?;

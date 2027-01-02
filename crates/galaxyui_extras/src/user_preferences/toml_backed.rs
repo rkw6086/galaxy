@@ -142,7 +142,7 @@ impl TomlBackedUserPreferences {
             return None;
         }
         let digest = Sha256::digest(contents.as_bytes());
-        Some(format!("{digest:x}"))
+        Some(hex::encode(digest))
     }
 
     /// Reloads the TOML document from disk, replacing the in-memory contents.
