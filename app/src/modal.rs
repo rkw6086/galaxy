@@ -113,6 +113,11 @@ pub enum ModalEvent {
     Close,
 }
 
+/// Surface and text colors for a modal, taken from the active theme.
+pub fn modal_theme_colors(theme: &crate::themes::theme::GalaxyTheme) -> (Fill, ColorU) {
+    (theme.surface_2(), theme.active_ui_text_color().into_solid())
+}
+
 /// A generic modal view that renders any view as its body.
 // TODO(alokedesai): Consolidate all the various modals in our app to use this view.
 impl<T: View> Modal<T> {
@@ -349,11 +354,7 @@ impl<T: View> Modal<T> {
                                 .font_size
                                 .unwrap_or(appearance.header_font_size()),
                         )
-                        .with_color(
-                            self.header_styles
-                                .font_color
-                                .unwrap_or(appearance.theme().active_ui_text_color().into()),
-                        )
+                        .with_color(modal_theme_colors(appearance.theme()).1)
                         .with_style(
                             Properties::default()
                                 .weight(self.header_styles.font_weight.unwrap_or(Weight::Normal)),
@@ -396,7 +397,7 @@ impl<T: View> Modal<T> {
         }
     }
 
-    fn render_body(&self, max_height: f32) -> Box<dyn Element> {
+    fn render_body(&self, appearance: &Appearance, max_height: f32) -> Box<dyn Element> {
         let mut container = Container::new(ChildView::new(&self.body).finish());
 
         if self.title.is_some() {
@@ -415,6 +416,8 @@ impl<T: View> Modal<T> {
                 .with_padding_right(padding.right)
                 .with_padding_bottom(padding.bottom);
         }
+        let (surface, _) = modal_theme_colors(appearance.theme());
+        container = container.with_background(surface);
         ConstrainedBox::new(container.finish())
             .with_max_height(max_height)
             .finish()
@@ -475,7 +478,7 @@ impl<T: View> View for Modal<T> {
         } else {
             self.modal_styles.height.unwrap()
         };
-        let body = self.render_body(body_max_height);
+        let body = self.render_body(appearance, body_max_height);
         let header = self.render_header(appearance);
         let contents = if let Some(header) = header {
             let mut contents = Flex::column().with_child(header);
@@ -489,13 +492,17 @@ impl<T: View> View for Modal<T> {
             body
         };
 
+        let (surface, _) = modal_theme_colors(appearance.theme());
         let modal = ConstrainedBox::new(
             Container::new(contents)
-                .with_background(blended_colors::neutral_2(appearance.theme()))
+                .with_background(surface)
                 .with_corner_radius(self.modal_styles.border_radius.unwrap_or_default())
                 .with_border(
-                    Border::all(self.modal_styles.border_width.unwrap())
-                        .with_border_fill(self.modal_styles.border_color.unwrap()),
+                    Border::all(self.modal_styles.border_width.unwrap()).with_border_fill(
+                        self.modal_styles
+                            .border_color
+                            .unwrap_or_else(|| appearance.theme().outline().into()),
+                    ),
                 )
                 .with_margin_top(MODAL_TOP_MARGIN)
                 .finish(),
@@ -526,3 +533,7 @@ impl<T: View> View for Modal<T> {
             .finish()
     }
 }
+
+#[cfg(test)]
+#[path = "modal_tests.rs"]
+mod tests;

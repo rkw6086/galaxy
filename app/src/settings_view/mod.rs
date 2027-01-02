@@ -2491,7 +2491,9 @@ impl View for SettingsView {
             );
         }
 
-        SavePosition::new(stack.finish(), POSITION_ID).finish()
+        Container::new(SavePosition::new(stack.finish(), POSITION_ID).finish())
+            .with_background(appearance.theme().background())
+            .finish()
     }
 }
 
