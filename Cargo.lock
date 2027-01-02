@@ -5790,7 +5790,7 @@ dependencies = [
  "once_cell",
  "ordered-float 3.9.2",
  "os_info",
- "palette 0.6.1",
+ "palette 0.7.7",
  "parking_lot 0.13.0",
  "pathfinder_color",
  "pathfinder_geometry",
@@ -10303,7 +10303,7 @@ dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 3.0.15",
+ "syn 2.0.119",
 ]
 
 [[package]]
