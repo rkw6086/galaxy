@@ -5887,7 +5887,7 @@ dependencies = [
  "wgpu",
  "windows",
  "windows-registry 0.2.0",
- "windows-result 0.2.0",
+ "windows-result 0.101.0",
  "winit",
  "winreg",
  "x11rb 0.14.0",
@@ -6616,7 +6616,7 @@ dependencies = [
  "toml_edit",
  "windows",
  "windows-registry 0.2.0",
- "windows-result 0.2.0",
+ "windows-result 0.101.0",
 ]
 
 [[package]]
