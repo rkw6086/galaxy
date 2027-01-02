@@ -20,7 +20,7 @@ tink-core = "0.3"
 tink-proto = "0.3"
 tink-hybrid = "0.3"
 tracing.workspace = true
-zeroize = "1.8"
+zeroize = "1.9"
 galaxyui_core.workspace = true
 galaxy_core.workspace = true
 galaxy_graphql.workspace = true
@@ -28,12 +28,12 @@ vec1.workspace = true
 galaxy_isolation_platform.workspace = true
 
 # Pure-Rust HPKE implementation (RFC 9180).
-hpke = { version = "0.13", default-features = false, features = ["alloc", "x25519"] }
+hpke = { version = "0.15", default-features = false, features = ["alloc", "getrandom", "x25519", "aes", "chacha"] }
 # Pinned to 0.9 (not the workspace 0.8) to match hpke's rand_core 0.9 requirement.
 rand = "0.9"
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 tink-core = { version = "0.3", features = ["json", "insecure"] }

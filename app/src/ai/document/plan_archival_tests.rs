@@ -91,14 +91,12 @@ fn dirty_and_reverted_plans_stay_visible_until_new_work_accepts_the_edits() {
             model.archive_plan(&document_id.to_string(), ctx);
         });
         CloudModel::handle(&app).read(&app, |cloud_model, _| {
-            assert!(
-                cloud_model
-                    .get_notebook(&notebook_id)
-                    .unwrap()
-                    .metadata
-                    .folder_id
-                    .is_some()
-            );
+            assert!(cloud_model
+                .get_notebook(&notebook_id)
+                .unwrap()
+                .metadata
+                .folder_id
+                .is_some());
         });
 
         // Typing in the editor emits Dirty; reverting a version also emits a
@@ -133,14 +131,12 @@ fn dirty_and_reverted_plans_stay_visible_until_new_work_accepts_the_edits() {
                 assert!(restored.completed_plans.is_empty());
             });
             CloudModel::handle(&app).read(&app, |cloud_model, _| {
-                assert!(
-                    cloud_model
-                        .get_notebook(&notebook_id)
-                        .unwrap()
-                        .metadata
-                        .folder_id
-                        .is_none()
-                );
+                assert!(cloud_model
+                    .get_notebook(&notebook_id)
+                    .unwrap()
+                    .metadata
+                    .folder_id
+                    .is_none());
             });
         }
 
@@ -254,11 +250,9 @@ fn archival_preserves_notebook_and_resuming_restores_original_folder() {
                     && notebook.metadata.folder_id == Some(archive_folder)
                     && notebook.model() == &notebook_model
         )));
-        assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, ModelEvent::DeleteObjects { .. }))
-        );
+        assert!(!events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::DeleteObjects { .. })));
 
         archival.update(&mut app, |model, ctx| {
             model.resume_conversation(conversation_id, ctx);

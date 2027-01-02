@@ -207,10 +207,8 @@ async fn external_refresh_recovers_without_running_login() {
 
 #[tokio::test]
 async fn expired_session_runs_login_then_awaits_a_fresh_reload() {
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     let calls = Arc::new(AtomicUsize::new(0));
     let load_calls = calls.clone();
@@ -263,10 +261,8 @@ async fn login_success_with_failed_reload_remains_an_error() {
 
 #[tokio::test]
 async fn shared_recovery_executes_login_once_for_overlapping_waiters() {
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     let calls = Arc::new(AtomicUsize::new(0));
     let login_calls = calls.clone();

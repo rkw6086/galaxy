@@ -593,11 +593,9 @@ fn mesa_driver_version_is_below_minimum(info_str: &str, min_version: &Version) -
         return false;
     }
 
-    let manifest = version_compare::Manifest {
-        // We only care about major, minor, and patch versions.
-        max_depth: Some(3),
-        ..Default::default()
-    };
+    let mut manifest = version_compare::Manifest::default();
+    // We only care about major, minor, and patch versions.
+    manifest.max_depth = Some(3);
     let Some(version) = Version::from_manifest(version, &manifest) else {
         // Log an error so we know this occurred and can improve the logic as-needed.
         log::error!(

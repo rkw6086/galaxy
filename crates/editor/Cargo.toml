@@ -30,15 +30,15 @@ mime_guess.workspace = true
 num-traits.workspace = true
 ordered-float.workspace = true
 html5ever.workspace = true
-markup5ever = "0.35.0"
+markup5ever = "0.40.0"
 ipynb_parser.workspace = true
 markdown_parser.workspace = true
 mermaid_to_svg.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
 rangemap.workspace = true
-regex-automata = "0.4.3"
-regex-syntax = "0.8.2"
+regex-automata = "0.4.19"
+regex-syntax = "0.8.12"
 urlocator.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
@@ -59,12 +59,12 @@ imara-diff = "0.2"
 
 [dev-dependencies]
 rust-embed.workspace = true
-enclose = "1.1.8"
+enclose = "1.2.1"
 env_logger.workspace = true
 sum_tree = { workspace = true, features = ["test-util"] }
 galaxy_core = { workspace = true, features = ["test-util"] }
 galaxyui = { workspace = true, features = ["test-util"] }
-criterion = { version = "0.5.1", features = ["html_reports"] }
+criterion = { version = "0.8.2", features = ["html_reports"] }
 
 [[bench]]
 name = "buffer_bench"

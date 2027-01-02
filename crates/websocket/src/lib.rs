@@ -167,7 +167,7 @@ pub fn connect_error_http_response(
 ) -> Option<&tungstenite::http::Response<Option<Vec<u8>>>> {
     err.chain()
         .find_map(|cause| match cause.downcast_ref::<tungstenite::Error>() {
-            Some(tungstenite::Error::Http(response)) => Some(response),
+            Some(tungstenite::Error::Http(response)) => Some(response.as_ref()),
             _ => None,
         })
 }

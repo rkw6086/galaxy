@@ -159,27 +159,27 @@ fn format_for_terminal_output(
     // Adjust colors to match what we're used to from simplelog.
     match &level {
         log::Level::Info => {
-            level_style.set_color(env_logger::fmt::Color::Blue);
+            level_style =
+                level_style.fg_color(Some(env_logger::fmt::style::AnsiColor::Blue.into()));
         }
         log::Level::Debug => {
-            level_style.set_color(env_logger::fmt::Color::Green);
+            level_style =
+                level_style.fg_color(Some(env_logger::fmt::style::AnsiColor::Green.into()));
         }
         _ => {}
     }
-    let level = level_style.value(format!("[{level}]"));
 
-    let mut target_style = buf.style();
+    let target_style = env_logger::fmt::style::Style::new().dimmed();
     let target = if cfg!(debug_assertions) {
-        target_style.set_dimmed(true);
-        target_style.value(format!("[{}] ", record.target()))
+        format!("{target_style}[{}] {target_style:#}", record.target())
     } else {
-        target_style.value(String::default())
+        String::default()
     };
 
     let time = chrono::Local::now();
     writeln!(
         buf,
-        "{} {level} {target}{}",
+        "{} {level_style}[{level}]{level_style:#} {target}{}",
         time.format("%H:%M:%S%.3f"),
         record.args()
     )

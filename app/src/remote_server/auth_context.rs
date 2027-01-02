@@ -69,5 +69,5 @@ pub(super) fn bundled_helper_daemon_identity(identity_key: &str, helper_version:
     hash.update(helper_version.as_bytes());
     hash.update([0]);
     hash.update(identity_key.as_bytes());
-    format!("wormhole-{:x}", hash.finalize())
+    format!("wormhole-{}", hex::encode(hash.finalize()))
 }

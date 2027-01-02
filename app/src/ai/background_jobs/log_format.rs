@@ -264,8 +264,9 @@ impl Perform for LogFormatter<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use galaxy_core::ui::theme::AnsiColor;
+
+    use super::*;
 
     fn colors() -> TerminalColors {
         let palette = |red| {

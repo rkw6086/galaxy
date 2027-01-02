@@ -26,7 +26,7 @@ test-util = []
 anyhow = "1.0"
 async-broadcast.workspace = true
 async-channel.workspace = true
-async-executor = "1.4.1"
+async-executor = "1.14.1"
 async-task.workspace = true
 async-fs.workspace = true
 bounded-vec-deque.workspace = true
@@ -45,18 +45,18 @@ futures-util = { version = "0.3", default-features = false }
 image.workspace = true
 minimp4 = { workspace = true, optional = true }
 openh264 = { workspace = true, optional = true }
-infer = "0.19.0"
+infer = "0.22.0"
 instant.workspace = true
 itertools.workspace = true
-lazy_static = "1.4.0"
+lazy_static = "1.5.1"
 log = "0.4"
 schemars = { version = "1", optional = true }
 settings_value = { workspace = true, optional = true, features = ["derive"] }
 markdown_parser.workspace = true
-num-derive = "0.4.2"
+num-derive = "0.5.1"
 num-traits.workspace = true
-num_cpus = "1.0"
-ordered-float = "3.0.0"
+num_cpus = "1.17"
+ordered-float = "3.9.2"
 parking_lot.workspace = true
 pathfinder_color.workspace = true
 pathfinder_geometry.workspace = true
@@ -79,18 +79,18 @@ strum_macros.workspace = true
 sum_tree.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-titlecase = "1.0"
+titlecase = "3.6"
 tokio.workspace = true
 tracing.workspace = true
-trait-set = "0.3.0"
+trait-set = "0.5.0"
 vec1.workspace = true
 galaxy_util.workspace = true
 
 [dev-dependencies]
 command = { workspace = true, features = ["test-util"] }
 concat-idents.workspace = true
-tempfile = "3.2.0"
-ctor = "0.1.19"
+tempfile = "3.27.0"
+ctor = "1.0.15"
 rust-embed.workspace = true
 simplelog.workspace = true
 # Enable the `test-util` feature for our own package when running tests.

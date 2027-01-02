@@ -8,9 +8,9 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
-axum-extra = "0.10.1"
+axum-extra = "0.12.7"
 command.workspace = true
-tokio = { version = "1.37", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
 nix.workspace = true
 tower.workspace = true
 tower-http = { workspace = true, features = ["trace", "cors"] }
@@ -18,4 +18,4 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-win32job = "2.0.1"
+win32job = "2.1.0"

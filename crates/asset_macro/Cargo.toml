@@ -12,7 +12,7 @@ proc-macro = true
 
 [dependencies]
 quote = "1"
-syn = { version = "2", default-features = false, features = ["derive", "parsing", "proc-macro", "printing"] }
+syn = { version = "3", default-features = false, features = ["derive", "parsing", "proc-macro", "printing"] }
 proc-macro2 = "1"
 sha2.workspace = true
 galaxy_util.workspace = true

@@ -48,12 +48,16 @@ impl OperatingSystemInfo {
                 (
                     // If we can't compute the distro name, fallback to "Linux" as
                     // the os release name.
-                    sysinfo::System::name().unwrap_or_else(|| "Linux".to_string()),
-                    sysinfo::System::os_version(),
-                    sysinfo::System::kernel_version(),
+                    sysinfo::System::name().unwrap_or_else(|_| "Linux".to_string()),
+                    sysinfo::System::os_version().ok(),
+                    sysinfo::System::kernel_version().ok(),
                 )
             } else {
-                (os_category.to_string(), sysinfo::System::os_version(), None)
+                (
+                    os_category.to_string(),
+                    sysinfo::System::os_version().ok(),
+                    None,
+                )
             };
 
         Ok(Self {

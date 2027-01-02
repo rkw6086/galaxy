@@ -29,7 +29,7 @@ test = false
 [dependencies]
 addr = "0.15.6"
 ai.workspace = true
-alphanumeric-sort = "1.5.7"
+alphanumeric-sort = "1.5.8"
 anyhow.workspace = true
 arrayvec.workspace = true
 asset_cache.workspace = true
@@ -42,14 +42,14 @@ async-recursion.workspace = true
 async-stream.workspace = true
 async-trait.workspace = true
 base64.workspace = true
-bimap = "0.6.2"
+bimap = "0.6.3"
 bincode.workspace = true
 bitflags.workspace = true
 blocking.workspace = true
 bounded-vec-deque.workspace = true
 bytecount = "0.6.9"
 bytes.workspace = true
-byte-unit = "5.1.4"
+byte-unit = "5.2.6"
 cfg-if.workspace = true
 channel_versions.workspace = true
 chrono.workspace = true
@@ -64,23 +64,23 @@ computer_use.workspace = true
 crc.workspace = true
 content_inspector = "0.2.4"
 concat-idents.workspace = true
-csv = "1.3.1"
+csv = "1.4.0"
 cynic.workspace = true
 dashmap.workspace = true
-deltae = "0.3.1"
+deltae = "0.3.2"
 derivative.workspace = true
-dhat = { version = "0.3.2", optional = true }
+dhat = { version = "0.3.3", optional = true }
 diesel.workspace = true
 directories.workspace = true
 dirs.workspace = true
 dunce.workspace = true
 email_address = { git = "https://github.com/warpdotdev/rust-email_address", branch = "main" }
 embed_plist = "1.2"
-enclose = "1.1.8"
+enclose = "1.2.1"
 enum-iterator.workspace = true
 event-listener.workspace = true
 field_mask.workspace = true
-flate2 = "1.0.17"
+flate2 = "1.2.0"
 float-cmp.workspace = true
 futures-lite.workspace = true
 futures-util.workspace = true
@@ -92,7 +92,7 @@ http.workspace = true
 http_client.workspace = true
 node_runtime.workspace = true
 image.workspace = true
-infer = "0.19.0"
+infer = "0.22.0"
 jaq-json.workspace = true
 jaq-all.workspace = true
 # Built WITHOUT the `symbolize` feature: `dump_pprof()` then returns a raw
@@ -100,9 +100,9 @@ jaq-all.workspace = true
 # offline against the debug-info file uploaded to Sentry by the release
 # process (matched by build-id). This keeps the shipped binary fully
 # strippable.
-jemalloc_pprof = { version = "0.8.1", optional = true }
+jemalloc_pprof = { version = "0.8.2", optional = true }
 lsp-types = "0.97.0"
-indexmap = { version = "2.0.2", features = ["serde"] }
+indexmap = { version = "2.15.0", features = ["serde"] }
 input_classifier.workspace = true
 instant.workspace = true
 ipc.workspace = true
@@ -117,20 +117,20 @@ line-ending.workspace = true
 log.workspace = true
 lsp.workspace = true
 galaxy_logging.workspace = true
-lz4_flex = "0.11"
+lz4_flex = "1.0"
 markdown_parser.workspace = true
 mcp.workspace = true
 memchr.workspace = true
 memo-map.workspace = true
 mermaid_to_svg.workspace = true
 num-traits.workspace = true
-num_cpus = "1.13.0"
+num_cpus = "1.17.0"
 oauth2.workspace = true
 once_cell.workspace = true
 ordered-float.workspace = true
-os_info = { version = "3.7.0", default-features = false }
-palette = { version = "0.6.0", default-features = false, features = ["std"] }
-parking_lot = { version = "0.12.1", features = ["serde"] }
+os_info = { version = "3.15.0", default-features = false }
+palette = { version = "0.6.1", default-features = false, features = ["std"] }
+parking_lot = { version = "0.13.0", features = ["serde"] }
 pathfinder_color = "0.5.0"
 pathfinder_geometry.workspace = true
 persistence.workspace = true
@@ -142,7 +142,7 @@ qrcode.workspace = true
 rand.workspace = true
 rangemap.workspace = true
 rayon.workspace = true
-regex-automata = "0.4.6"
+regex-automata = "0.4.19"
 regex.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true
@@ -152,7 +152,7 @@ serde.workspace = true
 serde_bytes.workspace = true
 serde-bytes-repr.workspace = true
 serde_json.workspace = true
-serde_regex = "1.1.0"
+serde_regex = "1.2.0"
 serde_urlencoded.workspace = true
 serde_with.workspace = true
 serde_yaml.workspace = true
@@ -161,8 +161,8 @@ settings.workspace = true
 settings_value = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 shellexpand.workspace = true
-shell-words = "1.1.0"
-siphasher = "0.3.11"
+shell-words = "1.1.1"
+siphasher = "1.0.6"
 similar.workspace = true
 simple_logger.workspace = true
 smallvec.workspace = true
@@ -177,11 +177,11 @@ thousands = "0.2.0"
 tikv-jemallocator = { version = "0.6", optional = true, features = [
     "override_allocator_on_supported_platforms",
 ] }
-toml = "0.8.13"
+toml = "1.2.3"
 toml_edit.workspace = true
 tracing.workspace = true
 ui_components.workspace = true
-unicase = "2.7.0"
+unicase = "2.10.0"
 unicode-general-category.workspace = true
 unicode-width.workspace = true
 unindent = "0.1.7"
@@ -189,8 +189,8 @@ url = { workspace = true, features = ["serde"] }
 urlocator.workspace = true
 uuid.workspace = true
 galaxy_cli.workspace = true
-validator = "0.19.0"
-variant_count = "1.1.0"
+validator = "0.21.0"
+variant_count = "1.2.1"
 vec1.workspace = true
 version-compare.workspace = true
 vte.workspace = true
@@ -219,11 +219,11 @@ galaxy_terminal.workspace = true
 websocket.workspace = true
 wgpu = { workspace = true, optional = true }
 onboarding.workspace = true
-aho-corasick = "1.1.3"
+aho-corasick = "1.1.5"
 strum.workspace = true
 strum_macros.workspace = true
 reqwest-eventsource = { workspace = true }
-counter = "0.6.0"
+counter = "0.7.1"
 typed-path.workspace = true
 urlencoding = "2.1.3"
 mime_guess = "2.0"
@@ -239,7 +239,7 @@ local_control.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block.workspace = true
-mach2 = "0.5"
+mach2 = "0.8"
 objc.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = [
@@ -257,7 +257,7 @@ objc2-foundation = { workspace = true, features = [
     "NSString",
     "NSURL",
 ] }
-permissions = "0.4.1"
+permissions = "0.5.1"
 pprof = { workspace = true, optional = true, features = ["frame-pointer"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -271,22 +271,22 @@ async-io.workspace = true
 axum.workspace = true
 cloud_object_persistence.workspace = true
 galaxy_acp.workspace = true
-comfy-table = "7.1.4"
-inquire = "0.9.1"
+comfy-table = "7.2.2"
+inquire = "0.9.5"
 diesel = { workspace = true, features = ["sqlite", "chrono"] }
-diesel_migrations = { version = "2.2.0", features = ["sqlite"] }
-git2 = { version = "0.20.4", default-features = false, features = [
+diesel_migrations = { version = "2.4.0", features = ["sqlite"] }
+git2 = { version = "0.22.0", default-features = false, features = [
     "vendored-libgit2",
 ] }
 http_server.workspace = true
 hyper.workspace = true
-libsqlite3-sys = { version = "0.33.0", features = ["bundled"] }
-mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
+libsqlite3-sys = { version = "0.40.0", features = ["bundled"] }
+mio = { version = "1.2.6", features = ["os-poll", "os-ext"] }
 tokio.workspace = true
 tokio-util.workspace = true
 
 # AWS SDK (loading credentials for BYO LLM)
-aws-config = { version = "1.8.16", features = ["credentials-login"] }
+aws-config = { version = "1.15.1", features = ["credentials-login"] }
 aws-credential-types = "1"
 aws-sdk-bedrock.workspace = true
 aws-sdk-bedrockruntime.workspace = true
@@ -295,31 +295,31 @@ aws-smithy-types = "1"
 
 notify-debouncer-full.workspace = true
 rquickjs = { workspace = true, optional = true }
-syntect = "5.0"
+syntect = "5.3"
 sysinfo.workspace = true
 warp-command-signatures = { workspace = true, features = ["embed-signatures"] }
-is_executable = "1.0.1"
+is_executable = "1.0.6"
 gethostname = "1.1.0"
 watcher.workspace = true
 galaxy_files.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-console_error_panic_hook = { version = "0.1.6" }
+console_error_panic_hook = { version = "0.1.7" }
 # We only have an indirect dependency on this crate; we depend on reqwest-eventsource@0.6.0 which depends on
 # futures-timer@3.0.2. For whatever unfortunate reason, this crate doesn't automatically enable its feature
 # required for wasm-compatibility when targeting wasm. So we need to explicitly specify this dependency when
 # targeting wasm and leverage the fact that cargo enables the superset of enabled features for a given crate.
-futures-timer = { version = "3.0.2", features = ["wasm-bindgen"] }
-js-sys = "0.3.63"
+futures-timer = { version = "3.0.4", features = ["wasm-bindgen"] }
+js-sys = "0.3.109"
 # Make sure we embed the data into the wasm binary even when running in debug
 # mode, as it cannot be read directly from the filesystem.
 rust-embed = { workspace = true, features = ["debug-embed"] }
-syntect = { version = "5.0", default-features = false, features = [
+syntect = { version = "5.3", default-features = false, features = [
     "default-fancy",
 ] }
 wasm-bindgen.workspace = true
 # We need to make sure that "js" is enabled as a feature when using wasm.
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 gloo.workspace = true
 serde-wasm-bindgen = "0.6.5"
 # For wasm, we don't use the feature "embed-signatures".
@@ -328,9 +328,9 @@ web-sys.workspace = true
 galaxy_web_event_bus.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-cvt = "0.1.1"
-signal-hook = "0.3.17"
-signal-hook-mio = { version = "0.2.4", features = ["support-v1_0"] }
+cvt = "0.1.2"
+signal-hook = "0.4.7"
+signal-hook-mio = { version = "0.3.0", features = ["support-v1_0"] }
 nix = { workspace = true, features = [
     "fs",
     "hostname",
@@ -346,7 +346,7 @@ nix = { workspace = true, features = [
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))'.dependencies]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-freedesktop-desktop-entry = "0.5.0"
+freedesktop-desktop-entry = "0.8.4"
 x11rb.workspace = true
 zbus.workspace = true
 
@@ -380,14 +380,14 @@ ai = { workspace = true, features = ["test-util"] }
 async-process.workspace = true
 firebase.workspace = true
 jsonschema = { workspace = true, default-features = false }
-async-executor = "1.5.1"
+async-executor = "1.14.1"
 command = { workspace = true, features = ["test-util"] }
-ctor = "0.1.18"
+ctor = "1.0.15"
 cloud_object_client = { workspace = true, features = ["test-util"] }
 http_client = { workspace = true, features = ["test-util"] }
 mockall.workspace = true
 mockito.workspace = true
-serial_test = "0.8.0"
+serial_test = "4.0.1"
 sum_tree = { workspace = true, features = ["test-util"] }
 virtual-fs.workspace = true
 galaxy_completer = { workspace = true, features = ["test-util"] }
@@ -407,10 +407,10 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", 
 
 [build-dependencies]
 anyhow = "1.0"
-cc = "1.0"
+cc = "1.17"
 cfg_aliases.workspace = true
 sha2.workspace = true
-walkdir = "2.3.2"
+walkdir = "3.1.1"
 galaxy_util.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]

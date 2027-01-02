@@ -108,13 +108,9 @@ where
             // Each breadcrumb is expanded so that it inherits the parent `Flex`'s size constraint.
             Shrinkable::new(
                 1.,
-                render_breadcrumb(
-                    &breadcrumb,
-                    matches!(position, Position::Last | Position::Only),
-                    appearance,
-                )
-                .on_click(move |ctx, app, _| on_click(ctx, app, &breadcrumb.breadcrumb))
-                .finish(),
+                render_breadcrumb(&breadcrumb, position.is_last, appearance)
+                    .on_click(move |ctx, app, _| on_click(ctx, app, &breadcrumb.breadcrumb))
+                    .finish(),
             )
             .finish()
         });

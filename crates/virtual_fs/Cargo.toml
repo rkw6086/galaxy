@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-dunce = "1.0.1"
+dunce = "1.0.5"
 getset.workspace = true
 tempfile.workspace = true
 typed-path.workspace = true

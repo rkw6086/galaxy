@@ -314,7 +314,7 @@ impl BlocklistAIActionModel {
             &environment.shell_type,
         ))
         .ok()?;
-        Some(format!("{:x}", Sha256::digest(bytes)))
+        Some(hex::encode(Sha256::digest(bytes)))
     }
 
     fn remember_user_approval(&self, action: &AIAgentAction, ctx: &mut ModelContext<Self>) {

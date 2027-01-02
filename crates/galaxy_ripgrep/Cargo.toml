@@ -11,8 +11,8 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-grep = "0.4.1"
-ignore = "0.4.20"
+grep = "0.4.2"
+ignore = "0.4.35"
 instant.workspace = true
 log.workspace = true
 serde.workspace = true
@@ -26,7 +26,7 @@ command.workspace = true
 futures.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true

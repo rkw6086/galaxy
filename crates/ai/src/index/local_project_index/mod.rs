@@ -927,7 +927,7 @@ async fn update_persisted_index(
 fn format_storage_directory_name(root_path: &Path) -> String {
     let mut hasher = Sha256::new();
     hasher.update(root_path.to_string_lossy().as_bytes());
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 fn repository_storage_directory(storage_root: &Path, root_path: &Path) -> PathBuf {
@@ -949,8 +949,10 @@ async fn acquire_repository_lock(storage_root: &Path, root_path: &Path) -> Resul
         .open(&lock_path)
         .with_context(|| format!("Failed to open local index lock {}", lock_path.display()))?;
     loop {
-        if fs4::fs_std::FileExt::try_lock_exclusive(&lock_file)? {
-            return Ok(lock_file);
+        match fs4::FileExt::try_lock(&lock_file) {
+            Ok(()) => return Ok(lock_file),
+            Err(fs4::TryLockError::WouldBlock) => {}
+            Err(fs4::TryLockError::Error(err)) => return Err(err.into()),
         }
         Timer::after(INDEX_LOCK_RETRY_INTERVAL).await;
     }

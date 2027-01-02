@@ -9,7 +9,7 @@ license.workspace = true
 proc-macro = true
 
 [dependencies]
-convert_case = "0.7"
+convert_case = "0.12"
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "2", default-features = false, features = ["derive", "parsing", "proc-macro", "printing", "extra-traits"] }
+syn = { version = "3", default-features = false, features = ["derive", "parsing", "proc-macro", "printing", "extra-traits"] }

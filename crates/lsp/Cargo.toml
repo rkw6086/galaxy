@@ -21,6 +21,7 @@ chrono = { workspace = true }
 env_logger = { workspace = true }
 futures = { workspace = true }
 globset = { workspace = true }
+hex.workspace = true
 itertools.workspace = true
 jsonrpc.workspace = true
 log = { workspace = true }

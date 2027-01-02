@@ -170,7 +170,7 @@ fn effective_launch_fingerprint(
         }
         None => add_field(&mut hasher, "default-auth"),
     }
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 fn add_field(hasher: &mut Sha256, value: &str) {

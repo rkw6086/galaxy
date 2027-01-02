@@ -181,8 +181,7 @@ use focus_state::PaneGroupFocusState;
 #[path = "mod_tests.rs"]
 mod tests;
 
-pub use focus_state::WorkspaceSplitViewHeaderAction;
-pub use focus_state::WorkspaceSplitViewMembership;
+pub use focus_state::{WorkspaceSplitViewHeaderAction, WorkspaceSplitViewMembership};
 pub use pane::ai_document_pane::AIDocumentPane;
 pub use pane::ai_fact_pane::AIFactPane;
 pub use pane::code_diff_pane::CodeDiffPane;
