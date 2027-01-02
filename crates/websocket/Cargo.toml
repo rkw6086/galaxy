@@ -34,7 +34,7 @@ async-io.workspace = true
 async-net = "2.0.0"
 # 0.32 is the latest async-tungstenite that still uses tungstenite 0.28, which
 # graphql-ws-client 0.13 supports. 0.33+ moved to tungstenite 0.29/0.30.
-async-tungstenite = {version = "0.32.1", features = ["tokio-rustls-manual-roots"]}
+async-tungstenite = {version = "0.35.0", features = ["tokio-rustls-manual-roots"]}
 http-body-util = "0.1"
 hyper = { workspace = true, features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
