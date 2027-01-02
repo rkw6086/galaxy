@@ -414,7 +414,7 @@ typed-path = "0.13.0"
 streaming-iterator = "0.1.9"
 derivative = "2.2.0"
 parquet = { version = "55.2.0", features = ["arrow"] }
-rmcp = { version = "1.8" }
+rmcp = { version = "3.17" }
 
 [profile.release]
 # Use line-tables-only (debug = 1) rather than full debuginfo (debug = 2 /
